@@ -182,6 +182,15 @@
     <string name="tab_stumps">Troncos</string>
     <string name="tcp_invalid">Cada par TCP es host:puerto, uno por línea.</string>
     <string name="tcp_peers">Pares TCP (un host:puerto por línea)</string>
+    <!-- A person's or Stump's long-press card: how it is reached (Nov 28) -->
+    <string name="reach_label">Alcanzado</string>
+    <string name="reach_wifi">Wi-Fi</string>
+    <string name="reach_lora">LoRa</string>
+    <string name="reach_tcp">Internet (TCP)</string>
+    <string name="reach_other">Otro enlace</string>
+    <string name="reach_none">Aún sin ruta</string>
+    <string name="reach_direct">directo</string>
+    <string name="reach_on_wifi">En el Wi-Fi</string>
     <string name="traffic">Tráfico</string>
     <string name="unblock">Desbloquear</string>
     <string name="unblocked">Desbloqueado</string>

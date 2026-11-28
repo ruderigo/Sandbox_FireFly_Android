@@ -182,6 +182,15 @@
     <string name="tab_stumps">Bûches</string>
     <string name="tcp_invalid">Chaque pair TCP s\'écrit hôte:port, un par ligne.</string>
     <string name="tcp_peers">Pairs TCP (un hôte:port par ligne)</string>
+    <!-- A person's or Stump's long-press card: how it is reached (Nov 28) -->
+    <string name="reach_label">Joint</string>
+    <string name="reach_wifi">Wi-Fi</string>
+    <string name="reach_lora">LoRa</string>
+    <string name="reach_tcp">Internet (TCP)</string>
+    <string name="reach_other">Autre lien</string>
+    <string name="reach_none">Pas encore de route</string>
+    <string name="reach_direct">direct</string>
+    <string name="reach_on_wifi">Sur le Wi-Fi</string>
     <string name="traffic">Trafic</string>
     <string name="unblock">Débloquer</string>
     <string name="unblocked">Débloqué</string>

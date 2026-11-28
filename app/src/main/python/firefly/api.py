@@ -171,6 +171,12 @@ def refresh_network():
     return _j({"ok": True, "attached": _need().relook_local_network(announce=True)})
 
 
+def path_traffic(hex_addr):
+    """For a person's or a Stump's long-press card: reached over what, how many hops, and the
+    bytes on the Wi-Fi when it's a direct neighbour there."""
+    return _j(_need().path_traffic(hex_addr))
+
+
 def sync():
     return _need().sync()
 

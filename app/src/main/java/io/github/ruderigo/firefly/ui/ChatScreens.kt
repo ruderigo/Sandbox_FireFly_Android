@@ -61,7 +61,7 @@ fun ChatsScreen(go: (Route) -> Unit) {
         val who = p.nameText().ifBlank { shortHash(hash) }
         PersonActions(who, onDismiss = { choosing = null },
             onDelete = { if (conv) deleting = p else forgetting = p; choosing = null },
-            onBlock = { blocking = hash to who; choosing = null })
+            onBlock = { blocking = hash to who; choosing = null }, address = hash)
     }
     blocking?.let { (hash, who) ->
         ConfirmBlock(who, onDismiss = { blocking = null }) {
@@ -248,12 +248,13 @@ private fun MessageRow(m: JSONObject) {
 /** Long-press on a person: delete (they can come back) or block (they can't, until unblocked). */
 @Composable
 fun PersonActions(name: String, onDismiss: () -> Unit, onDelete: () -> Unit, onBlock: () -> Unit,
-                  deleteText: String? = null, blockText: String? = null) {
+                  deleteText: String? = null, blockText: String? = null, address: String? = null) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss, containerColor = Amber.Panel, shape = Large,
         title = { Text(name, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
+                if (address != null) ReachInfo(address)       // a Reticulum address: how it's reached now
                 Column(Modifier.fillMaxWidth().clip(Small).clickable(onClick = onDelete).padding(vertical = 8.dp)) {
                     Text(stringResource(R.string.delete), style = MaterialTheme.typography.labelLarge.copy(color = Amber.Error))
                     Text(deleteText ?: stringResource(R.string.delete_person_text), style = MaterialTheme.typography.bodySmall)

@@ -342,12 +342,37 @@ class Core:
     def interface_stats(self):
         out = []
         for i in list(RNS.Transport.interfaces):
+            if getattr(i, "parent_interface", None) is not None:
+                # A neighbour the Local network link found (AutoInterfacePeer, nameless: the
+                # "None" rows of Nov 28). Counted in its parent; its traffic is shown with the
+                # person or Stump it is (path_traffic), as rnstatus counts peers, not lists them.
+                continue
             out.append({"name": str(getattr(i, "name", i)), "type": type(i).__name__,
                         "online": bool(getattr(i, "online", False)),
                         "rx": getattr(i, "rxb", 0), "tx": getattr(i, "txb", 0),
                         "bitrate": getattr(i, "bitrate", None)})
         for name, err in self.iface_errors.items():
             out.append({"name": name, "type": "error", "online": False, "error": err, "rx": 0, "tx": 0})
+        return out
+
+    def path_traffic(self, hex_addr):
+        """How this address is reached now, for its long-press card: over the Wi-Fi (the Local
+        network link), LoRa or the internet (TCP), and in how many hops; and when it's a direct
+        Wi-Fi neighbour, the bytes to and from it on that link (LoRa's bytes are everyone's)."""
+        try:
+            entry = RNS.Transport.path_table.get(bytes.fromhex(hex_addr))
+        except (ValueError, TypeError):
+            entry = None
+        if not entry:
+            return {"via": None}
+        iface, hops = entry[5], entry[2]                # IDX_PT_RVCD_IF, IDX_PT_HOPS
+        parent = getattr(iface, "parent_interface", None)
+        kind = type(parent or iface).__name__
+        via = ("wifi" if "AutoInterface" in kind else "lora" if "RNode" in kind
+               else "tcp" if "TCP" in kind else "other")
+        out = {"via": via, "hops": hops}
+        if via == "wifi" and parent is not None and hops <= 1:
+            out.update(rx=getattr(iface, "rxb", 0), tx=getattr(iface, "txb", 0))
         return out
 
     # ================================================================ identity

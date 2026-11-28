@@ -81,8 +81,11 @@ fun StumpsScreen(go: (Route) -> Unit) {
     var removing by remember { mutableStateOf<JSONObject?>(null) }
     // A row may stand for one Stump on LoRa and Wi-Fi: hide or remove acts on both.
     fun keysOf(n: JSONObject) = listOf(n.optString("key")) + (n.optJSONArray("others")?.objects()?.map { it.optString("key") } ?: emptyList())
+    // Its Reticulum address (LXMF), from this row or the same Stump's other row (LoRa / Wi-Fi).
+    fun lxmfOf(n: JSONObject) = (listOf(n) + (n.optJSONArray("others")?.objects() ?: emptyList()))
+        .map { it.optString("lxmf") }.firstOrNull { it.length == 32 }
     acting?.let { n -> StumpActions(n.nameText().ifBlank { n.optString("address") },
-        admin = n.optString("admin").takeIf { it.isNotBlank() && it != "null" },
+        admin = n.optString("admin").takeIf { it.isNotBlank() && it != "null" }, address = lxmfOf(n),
         onAdmin = { base -> go(Route.Admin(base, n.nameText().ifBlank { n.optString("address") })); acting = null },
         onDismiss = { acting = null },
         onHide = { keysOf(n).forEach { Engine.fire("stump_hide", it) }; acting = null },
@@ -671,12 +674,13 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
 /** Long-press on a Stump: hide it (history kept) or remove it (history deleted). */
 @Composable
 private fun StumpActions(name: String, admin: String?, onAdmin: (String) -> Unit, onDismiss: () -> Unit,
-                         onHide: () -> Unit, onRemove: () -> Unit) {
+                         onHide: () -> Unit, onRemove: () -> Unit, address: String? = null) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss, containerColor = Amber.Panel, shape = Large,
         title = { Text(name, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
+                if (address != null) ReachInfo(address)       // how its Reticulum address is reached now
                 // Its /admin page, over the Wi-Fi (greyed when it isn't answering there now).
                 Column(Modifier.fillMaxWidth().clip(Small).clickable(enabled = admin != null) { admin?.let(onAdmin) }
                     .padding(vertical = 8.dp)) {

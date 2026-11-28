@@ -182,6 +182,15 @@
     <string name="tab_stumps">Stumps</string>
     <string name="tcp_invalid">Each TCP peer is host:port, one per line.</string>
     <string name="tcp_peers">TCP peers (one host:port per line)</string>
+    <!-- A person's or Stump's long-press card: how it is reached (Nov 28) -->
+    <string name="reach_label">Reached</string>
+    <string name="reach_wifi">Wi-Fi</string>
+    <string name="reach_lora">LoRa</string>
+    <string name="reach_tcp">Internet (TCP)</string>
+    <string name="reach_other">Another link</string>
+    <string name="reach_none">No route yet</string>
+    <string name="reach_direct">direct</string>
+    <string name="reach_on_wifi">On the Wi-Fi</string>
     <string name="traffic">Traffic</string>
     <string name="unblock">Unblock</string>
     <string name="unblocked">Unblocked</string>

@@ -270,3 +270,38 @@ fun <T> settled(value: T, delayFor: (T) -> Long): T {
     }
     return shown
 }
+
+/**
+ * How a person or a Stump is reached now, for its long-press card (Nov 28): over the Wi-Fi,
+ * LoRa or the internet, direct or in hops; and the bytes on the Wi-Fi when it's a direct
+ * neighbour there. Read again every 2 s while the card is open. (The Network tab no longer
+ * lists these neighbours as nameless rows.)
+ */
+@Composable
+fun ReachInfo(address: String) {
+    var info by remember(address) { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(address) {
+        while (true) {
+            info = runCatching { io.github.ruderigo.firefly.engine.Engine.obj("path_traffic", address) }.getOrNull()
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    val i = info ?: return
+    val via = i.optString("via").takeIf { it.isNotBlank() && it != "null" }
+    val hops = i.optInt("hops", 0)
+    val label = when (via) {
+        null -> stringResource(io.github.ruderigo.firefly.R.string.reach_none)
+        else -> stringResource(when (via) {
+            "wifi" -> io.github.ruderigo.firefly.R.string.reach_wifi
+            "lora" -> io.github.ruderigo.firefly.R.string.reach_lora
+            "tcp" -> io.github.ruderigo.firefly.R.string.reach_tcp
+            else -> io.github.ruderigo.firefly.R.string.reach_other
+        }) + ", " + (if (hops <= 1) stringResource(io.github.ruderigo.firefly.R.string.reach_direct)
+                     else stringResource(io.github.ruderigo.firefly.R.string.hops, hops))
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
+        KeyValue(stringResource(io.github.ruderigo.firefly.R.string.reach_label), label)
+        if (i.has("rx")) KeyValue(stringResource(io.github.ruderigo.firefly.R.string.reach_on_wifi),
+            "↓ %s  ↑ %s".format(bytes(i.optLong("rx")), bytes(i.optLong("tx"))))
+    }
+}
