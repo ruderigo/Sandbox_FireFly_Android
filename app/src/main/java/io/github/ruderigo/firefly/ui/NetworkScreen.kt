@@ -79,7 +79,7 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                     if (!r.isNull("noise_floor")) KeyValue(stringResource(R.string.noise_floor), "${r.optInt("noise_floor")} dBm")
                     KeyValue(stringResource(R.string.channel_load), "%.1f %%  airtime %.1f %%".format(r.optDouble("channel_load", 0.0), r.optDouble("airtime", 0.0)))
                     if (!r.isNull("battery")) KeyValue(stringResource(R.string.battery), "${r.optInt("battery")} %" + if (r.optBoolean("charging")) " ⚡" else "")
-                    KeyValue(stringResource(R.string.traffic), "↓ %s  ↑ %s".format(bytes(r.optLong("rx")), bytes(r.optLong("tx"))))
+                    KeyValue(stringResource(R.string.traffic), "↑ %s  ↓ %s".format(bytes(r.optLong("tx")), bytes(r.optLong("rx"))))
                 }
                 Row(Modifier.padding(top = 10.dp)) {
                     Button(stringResource(if (trying && pressed == "search") R.string.searching_now else R.string.search_now),
@@ -150,14 +150,35 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(Small).background(if (i.optBoolean("online")) Amber.Ember else Amber.Dim))
                 Spacer(Modifier.width(10.dp))
+                // Two lines (proposal-interface-names, Nov 28): a plain label for everyone, then,
+                // small and grey, exactly what rnstatus prints (never translated: the line to
+                // quote between teams), with its Mode when not Full and an AutoInterface's peers.
                 Column(Modifier.weight(1f)) {
-                    Text(i.nameText(), style = MaterialTheme.typography.labelLarge.copy(fontWeight = null))
+                    Text(interfaceLabel(i), style = MaterialTheme.typography.labelLarge.copy(fontWeight = null))
+                    val rns = i.optString("rns").takeIf { it.isNotBlank() && it != "null" }
+                    val facts = listOfNotNull(rns, i.optString("mode").takeIf { it.isNotBlank() }?.let { "Mode: $it" },
+                        if (i.has("peers")) "Peers: ${i.optInt("peers")} reachable" else null)
+                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall.copy(color = Amber.Dim))
                     i.optString("error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
                 }
-                Text("↓ %s  ↑ %s".format(bytes(i.optLong("rx")), bytes(i.optLong("tx"))), style = MaterialTheme.typography.labelSmall)
+                Text("↑ %s  ↓ %s".format(bytes(i.optLong("tx")), bytes(i.optLong("rx"))), style = MaterialTheme.typography.labelSmall)
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Line 1 of an interface: what it is in plain words, by Reticulum's type. */
+@Composable
+private fun interfaceLabel(i: JSONObject): String {
+    val t = i.optString("type")
+    return when {
+        "AutoInterface" in t -> stringResource(R.string.if_local)
+        "RNode" in t -> stringResource(R.string.if_lora)
+        "TCP" in t -> stringResource(R.string.if_tcp)
+        "LocalInterface" in t || "Shared" in i.optString("rns") -> stringResource(R.string.if_shared)
+        else -> i.nameText()
     }
 }
 

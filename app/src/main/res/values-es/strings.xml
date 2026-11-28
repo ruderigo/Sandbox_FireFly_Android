@@ -191,6 +191,11 @@
     <string name="reach_none">Aún sin ruta</string>
     <string name="reach_direct">directo</string>
     <string name="reach_on_wifi">En el Wi-Fi</string>
+    <!-- Interfaces, line 1 (proposal-interface-names) -->
+    <string name="if_local">Red local</string>
+    <string name="if_lora">Radio LoRa</string>
+    <string name="if_tcp">Internet (TCP)</string>
+    <string name="if_shared">Instancia compartida</string>
     <string name="traffic">Tráfico</string>
     <string name="unblock">Desbloquear</string>
     <string name="unblocked">Desbloqueado</string>

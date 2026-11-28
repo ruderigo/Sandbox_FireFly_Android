@@ -191,6 +191,11 @@
     <string name="reach_none">No route yet</string>
     <string name="reach_direct">direct</string>
     <string name="reach_on_wifi">On the Wi-Fi</string>
+    <!-- Interfaces, line 1 (proposal-interface-names) -->
+    <string name="if_local">Local network</string>
+    <string name="if_lora">LoRa radio</string>
+    <string name="if_tcp">Internet (TCP)</string>
+    <string name="if_shared">Shared instance</string>
     <string name="traffic">Traffic</string>
     <string name="unblock">Unblock</string>
     <string name="unblocked">Unblocked</string>

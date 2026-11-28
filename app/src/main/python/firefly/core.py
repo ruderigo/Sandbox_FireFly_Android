@@ -39,6 +39,8 @@ SYNC_RETRY_WAITS_S = (10, 30)   # a failed round (no path, link failed) is retri
 SYNC_SOON_MIN_GAP_S = 120   # event-driven syncs (radio up, app opened) at most this often
 BEACON_ASK_GAP_S = 5        # at most one Stump-beacon path request per this, for announces heard
 PEERS_HEARD_MAX = 500       # contacts only ever heard (never written to, not saved, not a Stump) kept
+_MODE_NAMES = {0x01: "Full", 0x02: "Point-to-Point", 0x03: "Access Point", 0x04: "Roaming",
+               0x05: "Boundary", 0x06: "Gateway"}     # rnstatus's words for Interface.mode
 LOCAL_NET_WATCH_S = 10      # how often the Local network link is checked against the Wi-Fi
 RELOOK_ANNOUNCE_AFTER_S = 5 # after attaching it again: time to find the neighbours, then announce
 RELOOK_ANNOUNCE_GAP_S = 60  # announces from re-looking (Wi-Fi changes, pulling Chats): at most one per this
@@ -347,10 +349,19 @@ class Core:
                 # "None" rows of Nov 28). Counted in its parent; its traffic is shown with the
                 # person or Stump it is (path_traffic), as rnstatus counts peers, not lists them.
                 continue
-            out.append({"name": str(getattr(i, "name", i)), "type": type(i).__name__,
-                        "online": bool(getattr(i, "online", False)),
-                        "rx": getattr(i, "rxb", 0), "tx": getattr(i, "txb", 0),
-                        "bitrate": getattr(i, "bitrate", None)})
+            row = {"name": str(getattr(i, "name", i)), "type": type(i).__name__,
+                   "online": bool(getattr(i, "online", False)),
+                   "rx": getattr(i, "rxb", 0), "tx": getattr(i, "txb", 0),
+                   "bitrate": getattr(i, "bitrate", None),
+                   # As rnstatus prints it (proposal-interface-names, Nov 28): Type[name], the
+                   # mode when not Full, an AutoInterface's peers "N reachable".
+                   "rns": str(i)}
+            mode = _MODE_NAMES.get(getattr(i, "mode", None))
+            if mode and mode != "Full":
+                row["mode"] = mode
+            if any(c.__name__ == "AutoInterface" for c in type(i).__mro__):
+                row["peers"] = len(getattr(i, "peers", {}) or {})
+            out.append(row)
         for name, err in self.iface_errors.items():
             out.append({"name": name, "type": "error", "online": False, "error": err, "rx": 0, "tx": 0})
         return out

@@ -21,15 +21,18 @@ Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.6.6-beta.88: how a person or a Stump is reached, in its long-press card
+### 0.6.6-beta.88: interfaces the rnstatus way; how a person or a Stump is reached, in its long-press card
 - **No more "None" rows on the Network tab.** They were the neighbours the Local network link
   found (Reticulum's AutoInterfacePeer has no name). They're counted in Local network, as
   `rnstatus` counts peers rather than listing them.
 - **Long-press a person** (Conversations or Heard nearby) **or a Stump**: the card says how it's
   reached now (Wi-Fi, LoRa or internet; direct or in hops) and, for a direct Wi-Fi neighbour,
   the bytes to and from it on that link. LoRa's bytes are everyone's, so none per person.
-- A proposal to show interfaces the same way on every FireFly and Stump (the rnstatus way) is
-  with the teams: the CyberForest project's `proposal-interface-names`.
+- **Interfaces shown the rnstatus way** (the CyberForest project's `proposal-interface-names`,
+  shared with the FireFly RK3326 and Stump teams): a plain label for everyone (Local network,
+  LoRa radio, Internet (TCP), translated), then, small and grey, exactly what `rnstatus`
+  prints, e.g. `AutoInterface[Local network]  ·  Peers: 2 reachable`, with Mode when not Full.
+  Traffic reads ↑ then ↓ everywhere, as rnstatus does.
 - Test: run_path_traffic.
 
 ### 0.6.5-beta.88: the Local network link finds the Wi-Fi again; pull Chats down to refresh

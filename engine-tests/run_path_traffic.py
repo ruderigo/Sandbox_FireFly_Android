@@ -23,9 +23,11 @@ def check(name, ok, detail=""):
 class Iface:
     def __init__(self, name=None, parent=None, rxb=0, txb=0):
         self.name, self.parent_interface, self.rxb, self.txb, self.online = name, parent, rxb, txb, True
-class AutoInterface(Iface): pass
+class AutoInterface(Iface):
+    def __str__(self): return f"AutoInterface[{self.name}]"
 class AutoInterfacePeer(Iface): pass
-class RNodeInterface(Iface): pass
+class RNodeInterface(Iface):
+    def __str__(self): return f"RNodeInterface[{self.name}]"
 class TCPClientInterface(Iface): pass
 
 auto = AutoInterface("Local network", rxb=2900, txb=3300)
@@ -55,5 +57,13 @@ RNS.Transport.interfaces = [auto, peer, rnode]
 names = [i["name"] for i in Core.interface_stats(f)]
 check("the Network tab: no nameless neighbour rows, the Local network and radio stay",
       names == ["Local network", "RNode 915"], names)
+rows = {i["name"]: i for i in Core.interface_stats(f)}
+check("each row as rnstatus prints it: Type[name]", rows["Local network"]["rns"] == "AutoInterface[Local network]"
+      and rows["RNode 915"]["rns"] == "RNodeInterface[RNode 915]", rows)
+auto.peers = {"fe80::1": [], "fe80::2": []}; auto.mode = 0x01; rnode.mode = 0x03
+rows = {i["name"]: i for i in Core.interface_stats(f)}
+check("the Local network's peers: N reachable (rnstatus's Peers)", rows["Local network"].get("peers") == 2, rows)
+check("Mode only when not Full", "mode" not in rows["Local network"] and rows["RNode 915"].get("mode") == "Access Point", rows)
+check("...and no Peers on what isn't an AutoInterface", "peers" not in rows["RNode 915"], rows)
 print("ALL PASS" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

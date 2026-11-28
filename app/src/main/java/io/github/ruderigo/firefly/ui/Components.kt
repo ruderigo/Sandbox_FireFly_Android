@@ -302,6 +302,6 @@ fun ReachInfo(address: String) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
         KeyValue(stringResource(io.github.ruderigo.firefly.R.string.reach_label), label)
         if (i.has("rx")) KeyValue(stringResource(io.github.ruderigo.firefly.R.string.reach_on_wifi),
-            "↓ %s  ↑ %s".format(bytes(i.optLong("rx")), bytes(i.optLong("tx"))))
+            "↑ %s  ↓ %s".format(bytes(i.optLong("tx")), bytes(i.optLong("rx"))))
     }
 }
