@@ -147,7 +147,7 @@ def part_a():
     check("...and after the minute, it announces", wait(lambda: len(announces) == 2, 3), announces)
 
     NET.clear(); bridge.handle = 0                # left the Wi-Fi
-    check("left the Wi-Fi: attached again with nothing", wait(lambda: c._local_network().adopted_interfaces == {}, 3))
+    check("left the Wi-Fi: attached again with nothing", wait(lambda: getattr(c._local_network(), "adopted_interfaces", None) == {}, 3))
 
     c.settings.update({"auto_interface": False})
     c.reattach_optional_interfaces()
@@ -187,9 +187,11 @@ def part_b():
         check("real AutoInterface, nothing visible at start: no interface taken up",
               first is not None and dict(first.adopted_interfaces) == {}, getattr(first, "adopted_interfaces", None))
         AutoInterface.list_interfaces = real_list                # the interfaces appear
-        check(f"they appear ({', '.join(ifs)}): attached again, taking them up",
-              wait(lambda: c._local_network() is not first and dict(c._local_network().adopted_interfaces), 15),
-              getattr(c._local_network(), "adopted_interfaces", None))
+        def fresh():                    # (None for a moment while the new one starts up)
+            ln = c._local_network()
+            return ln is not None and ln is not first and bool(dict(ln.adopted_interfaces))
+        check(f"they appear ({', '.join(ifs)}): attached again, taking them up", wait(fresh, 15),
+              (getattr(c._local_network(), "adopted_interfaces", None), c.iface_errors))
         second = c._local_network()
         time.sleep(3)
         check("...and then left alone (what Reticulum picks matches what we expect)", c._local_network() is second)
