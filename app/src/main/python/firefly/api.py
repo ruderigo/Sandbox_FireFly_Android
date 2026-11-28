@@ -304,6 +304,17 @@ def remove_ble_device(address):
 
 
 # ------------------------------------------------------------------ Stump
+def _auth_shown(c, key, auth):
+    """What the Stump's screen says of verification. Over LoRa, a Stump from 1.0.0-beta.71
+    takes our signed messages as proof: we're verified there with no /auth ever sent, so the
+    saved "auth" (set only by a real /auth or a Wi-Fi greeting) stayed "none" and the screen
+    offered "Verify me": pressed, it ran the whole /auth over LoRa for nothing (Nov 28, at
+    800 m: "long long"). Now it reads verified; a /auth already on its way still shows."""
+    if key.startswith("mesh:") and auth != "waiting" and c.lora_signed(key.partition(":")[2]):
+        return "ok"
+    return auth
+
+
 def stump_nodes(on_wifi=None):
     """One entry per Stump: a node reached over both LoRa and Wi-Fi (the same LXMF address,
     which a Wi-Fi node gives in its poll) is one row. The row is the transport to open first
@@ -315,6 +326,7 @@ def stump_nodes(on_wifi=None):
         if r["transport"] == "mesh":
             r["hops"] = c.hops(r["address"])
             r["lxmf"] = r["address"]
+            r["auth"] = _auth_shown(c, r["key"], r.get("auth"))
     groups, order = {}, []
     for r in rows:
         g = r.get("lxmf") or r["key"]
@@ -433,7 +445,7 @@ def stump_view(key, room=None, on_wifi=None):
     node["key"] = key
     node["moved_to"] = key if key != asked else None      # the screen follows the Stump to its new address
     sess.auth_timed_out()
-    node["auth"] = (c.store.stump_node(key) or {}).get("auth", node.get("auth"))
+    node["auth"] = _auth_shown(c, key, (c.store.stump_node(key) or {}).get("auth", node.get("auth")))
     node["auth_detail"] = (c.store.stump_node(key) or {}).get("auth_detail", node.get("auth_detail"))
     node["verify"] = dict(sess.verify)
     lx = node.get("lxmf") or (key.partition(":")[2] if key.startswith("mesh:") else None)

@@ -40,7 +40,13 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
   Radio settings show how it was picked, with *North America: 915 MHz* and *Europe: 868 MHz* to
   fill in the field; *Fill in the Stump defaults* uses the region's frequency. **A frequency
   already in use is never changed**: updating keeps yours.
-- Tests: `engine-tests/run_interface_names.py` (new), `run_path_traffic.py`.
+- **No "Verify me" where there's nothing to verify.** Over LoRa, a Stump from 1.0.0-beta.71 takes
+  your signed messages as proof, and FireFly sends it no `/auth`. But the Stump's screen went by
+  the result of an `/auth`, never sent there, so it showed a *Verify me* button; pressed, it ran
+  the whole `/auth` over LoRa for nothing (in the field at 800 m: four messages, a long wait).
+  The screen and the Stumps list now say *verified* there. With Stump 1.0.0-beta.89, entering over
+  LoRa is also quicker on the Stump's side (its answer at once, one message instead of three).
+- Tests: `engine-tests/run_interface_names.py` (new), `run_path_traffic.py`, `run_lora_auth.py`.
 
 ### 0.6.6-beta.88: interfaces the rnstatus way; how a person or a Stump is reached, in its long-press card
 - **No more "None" rows on the Network tab.** They were the neighbours the Local network link
