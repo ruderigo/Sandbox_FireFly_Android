@@ -93,6 +93,10 @@ class WifiHttp(context: Context) {
      * bound (the mark is on the socket, so the original has it too) and the copy closed.
      * -> true when bound; false with no Wi-Fi up, or if Android refused.
      */
+    /** Which Wi-Fi network the phone is on now (0: none). The engine re-attaches its Local
+     *  network link when this changes: its sockets are bound to one network (Nov 28). */
+    fun wifiNetworkHandle(): Long = wifi?.networkHandle ?: 0L
+
     fun bindSocketToWifi(fd: Int): Boolean {
         val n = wifi ?: return false
         return runCatching {

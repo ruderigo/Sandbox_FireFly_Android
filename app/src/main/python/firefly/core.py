@@ -39,6 +39,9 @@ SYNC_RETRY_WAITS_S = (10, 30)   # a failed round (no path, link failed) is retri
 SYNC_SOON_MIN_GAP_S = 120   # event-driven syncs (radio up, app opened) at most this often
 BEACON_ASK_GAP_S = 5        # at most one Stump-beacon path request per this, for announces heard
 PEERS_HEARD_MAX = 500       # contacts only ever heard (never written to, not saved, not a Stump) kept
+LOCAL_NET_WATCH_S = 10      # how often the Local network link is checked against the Wi-Fi
+RELOOK_ANNOUNCE_AFTER_S = 5 # after attaching it again: time to find the neighbours, then announce
+RELOOK_ANNOUNCE_GAP_S = 60  # announces from re-looking (Wi-Fi changes, pulling Chats): at most one per this
 PN_SIZE_MARGIN = 96         # bytes a propagation stamp and transfer framing add to a packed message
 MONITOR_INTERVAL_S = 1.0
 IDENTITY_SIZE = 64
@@ -96,6 +99,9 @@ class Core:
         self._relocate_lock = threading.Lock()
         self._relocate_tried = stump.Recent()   # key -> when we last asked where it went
         self.extra_ifaces = []      # AutoInterface / TCP interfaces we attached
+        self.iface_lock = threading.RLock()
+        self.local_net_wifi = None  # the Wi-Fi (network handle) the Local network link was attached on
+        self.relook_announced_at = 0.0
         self._introduced = stump.RecentSet()    # peers we've sent to this session (announced to first)
         self._beacon_asked = stump.RecentSet()  # peers whose Stump beacon we've asked a path for
         self.blocked = set()        # LXMF addresses whose announces and messages are ignored
@@ -167,6 +173,7 @@ class Core:
                 self.store.upsert_stump_node(node["key"], "wifi", node["address"], online=0)
                 self.open_stump_wifi(node["address"])
         threading.Thread(target=self._housekeeping, daemon=True, name="firefly-housekeeping").start()
+        threading.Thread(target=self._local_network_watch, daemon=True, name="firefly-local-net").start()
         threading.Thread(target=self._watch_store, daemon=True, name="firefly-watch").start()
         self.radio = RadioManager(self, self.links, on_change=lambda: self.emit({"type": "status"}))
         self.radio.start()
@@ -207,8 +214,7 @@ class Core:
         from RNS.Interfaces import TCPInterface
         wanted = []
         if self.settings["auto_interface"]:
-            _bind_auto_sockets(self.http)
-            wanted.append(("Local network", _auto_interface_class(), {"name": "Local network"}))
+            wanted.append(("Local network", None, None))
         for i, peer in enumerate(self.settings["tcp_peers"]):
             host, _, port = str(peer).strip().rpartition(":")
             if host and port.isdigit():
@@ -216,39 +222,116 @@ class Core:
                 wanted.append((name, TCPInterface.TCPClientInterface,
                                {"name": name, "target_host": host, "target_port": int(port)}))
         for name, cls, cfg in wanted:
-            iface = None
+            if cls is None:
+                self._attach_local_network()
+            else:
+                self._attach_interface(name, cls, cfg)
+
+    def _attach_interface(self, name, cls, cfg):
+        iface = None
+        try:
+            iface = cls(RNS.Transport, cfg)
+            self.reticulum._add_interface(iface)
+            self.extra_ifaces.append(iface)
+            self.iface_errors.pop(name, None)
+            return iface
+        except Exception as e:
+            # It can fail after Reticulum registered it (in final_init):
+            # take it back out, or it lingers as a dead duplicate entry.
+            if iface is not None:
+                self._detach_interface(iface)
+            self.iface_errors[name] = str(e)
+            RNS.log(f"Interface {name} not started: {e}", RNS.LOG_WARNING)
+            return None
+
+    def _attach_local_network(self):
+        """The Local network link (AutoInterface). It takes up the Wi-Fi interfaces there are at
+        this moment and never looks again (Reticulum's own behaviour), so _local_network_watch
+        attaches it afresh when the Wi-Fi changes. Its sockets bound to the Wi-Fi of now."""
+        _bind_auto_sockets(self.http)
+        self.local_net_wifi = _wifi_handle(self.http)
+        return self._attach_interface("Local network", _auto_interface_class(), {"name": "Local network"})
+
+    def _detach_interface(self, iface):
+        """Out of Reticulum, with what it spawned: an AutoInterface's peers are interfaces of
+        their own, which used to stay behind as leftovers after the parent was detached."""
+        for peer in list((getattr(iface, "spawned_interfaces", None) or {}).values()):
             try:
-                iface = cls(RNS.Transport, cfg)
-                self.reticulum._add_interface(iface)
-                self.extra_ifaces.append(iface)
-                self.iface_errors.pop(name, None)
-            except Exception as e:
-                # It can fail after Reticulum registered it (in final_init):
-                # take it back out, or it lingers as a dead duplicate entry.
-                if iface is not None:
-                    try:
-                        RNS.Transport.remove_interface(iface)
-                    except Exception:
-                        pass
-                    try:
-                        iface.detach()
-                    except Exception:
-                        pass
-                self.iface_errors[name] = str(e)
-                RNS.log(f"Interface {name} not started: {e}", RNS.LOG_WARNING)
+                peer.detach()
+                peer.teardown()
+            except Exception:
+                pass
+        try:
+            iface.detach()
+        except Exception:
+            pass
+        try:
+            RNS.Transport.remove_interface(iface)
+        except Exception:
+            pass
+        out = getattr(iface, "outbound_udp_socket", None)
+        if out is not None:
+            try:
+                out.close()
+            except Exception:
+                pass
+        if iface in self.extra_ifaces:
+            self.extra_ifaces.remove(iface)
 
     def reattach_optional_interfaces(self):
+        with self.iface_lock:
+            for iface in list(self.extra_ifaces):
+                self._detach_interface(iface)
+            self.extra_ifaces = []
+            self._attach_optional_interfaces()
+
+    def _local_network(self):
         for iface in self.extra_ifaces:
+            if getattr(iface, "name", None) == "Local network":
+                return iface
+        return None
+
+    def local_network_stale(self):
+        """True when the Local network link no longer matches the Wi-Fi: the phone joined, left
+        or changed Wi-Fi since it was attached (Nov 28: started away from the Wi-Fi, it sat
+        with no interface, 'online' with 0 bytes, until FireFly was quit and reopened)."""
+        if not self.settings["auto_interface"]:
+            return False
+        iface = self._local_network()
+        if iface is None:
+            return True
+        if _wifi_handle(self.http) != getattr(self, "local_net_wifi", None):
+            return True                         # another Wi-Fi network: its sockets were bound to the old one
+        now = _link_local_interfaces(iface)
+        return now is not None and now != dict(getattr(iface, "adopted_interfaces", {}))
+
+    def relook_local_network(self, announce=False):
+        """Attach the Local network link afresh (taking up the Wi-Fi there is now), then, once it
+        has had time to find its neighbours, announce, so they learn our address over the Wi-Fi.
+        Announces from here: at most one a minute. -> True when it was attached again."""
+        did = False
+        with self.iface_lock:
+            if self.settings["auto_interface"]:
+                old = self._local_network()
+                if old is not None:
+                    self._detach_interface(old)
+                did = self._attach_local_network() is not None
+        if announce and time.time() - self.relook_announced_at >= RELOOK_ANNOUNCE_GAP_S:
+            self.relook_announced_at = time.time()
+            threading.Thread(target=lambda: (time.sleep(RELOOK_ANNOUNCE_AFTER_S if did else 0),
+                                             self.running and self.announce()),
+                             daemon=True, name="firefly-relook-announce").start()
+        return did
+
+    def _local_network_watch(self):
+        while self.running:
+            time.sleep(LOCAL_NET_WATCH_S)
             try:
-                iface.detach()
-            except Exception:
-                pass
-            try:
-                RNS.Transport.remove_interface(iface)
-            except Exception:
-                pass
-        self.extra_ifaces = []
-        self._attach_optional_interfaces()
+                if self.running and self.local_network_stale():
+                    RNS.log("Wi-Fi changed: attaching the Local network link again", RNS.LOG_NOTICE)
+                    self.relook_local_network(announce=True)
+            except Exception as e:
+                RNS.log(f"Local network watch: {e}", RNS.LOG_WARNING)
 
     def on_radio_online(self):
         # Let the LoRa side hear us straight away: peers and Stump nodes learn our path.
@@ -1562,6 +1645,47 @@ def _bind_auto_sockets(http):
 
     auto.socket = _WifiSockets()
     return True
+
+
+def _wifi_handle(http):
+    """Which Wi-Fi network the phone is on now (Android's network handle; 0: none), from the
+    bridge. None without a bridge that knows (desktop, tests)."""
+    fn = getattr(http, "wifiNetworkHandle", None) if http is not None else None
+    if fn is None:
+        return None
+    try:
+        return int(fn())
+    except Exception:
+        return None
+
+
+def _link_local_interfaces(iface):
+    """{interface: link-local address} the Local network link would take up now, chosen as
+    AutoInterface chooses (its own lists of what to skip, its devices settings). None if that
+    can't be read."""
+    from RNS.Interfaces.AutoInterface import AutoInterface
+    try:
+        out = {}
+        android = RNS.vendor.platformutils.is_android()
+        darwin = RNS.vendor.platformutils.is_darwin()
+        allowed = list(getattr(iface, "allowed_interfaces", []) or [])
+        ignored = list(getattr(iface, "ignored_interfaces", []) or [])
+        for ifname in iface.list_interfaces():
+            if ifname not in allowed and (
+                    (darwin and (ifname in AutoInterface.DARWIN_IGNORE_IFS or ifname == "lo0"))
+                    or (android and ifname in AutoInterface.ANDROID_IGNORE_IFS)):
+                continue
+            if ifname in ignored or ifname in AutoInterface.ALL_IGNORE_IFS:
+                continue
+            if allowed and ifname not in allowed:
+                continue
+            addrs = iface.list_addresses(ifname).get(iface.netinfo.AF_INET6, [])
+            ll = [iface.descope_linklocal(a["addr"]) for a in addrs if a.get("addr", "").startswith("fe80:")]
+            if ll:
+                out[ifname] = ll[-1]            # AutoInterface keeps the last one too
+        return out
+    except Exception:
+        return None
 
 
 def _auto_interface_class():

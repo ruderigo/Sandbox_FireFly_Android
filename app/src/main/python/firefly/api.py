@@ -165,6 +165,12 @@ def announce():
     _need().announce()
 
 
+def refresh_network():
+    """Pulling the Chats list down: the Local network link looks for the Wi-Fi again, then
+    FireFly announces (at most once a minute from here). Returns when it's attached again."""
+    return _j({"ok": True, "attached": _need().relook_local_network(announce=True)})
+
+
 def sync():
     return _need().sync()
 

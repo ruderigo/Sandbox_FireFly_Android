@@ -8,7 +8,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +35,7 @@ import androidx.core.app.NotificationManagerCompat
 import io.github.ruderigo.firefly.engine.objects
 import org.json.JSONObject
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(go: (Route) -> Unit) {
     val convs = engineData(emptyList<JSONObject>()) { Engine.arr("conversations").objects() }
@@ -82,54 +87,67 @@ fun ChatsScreen(go: (Route) -> Unit) {
             })
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.conversations), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Button(stringResource(R.string.add_address), primary = false) { adding = !adding }
-            }
-            if (adding) Column(Modifier.padding(horizontal = 12.dp)) {
-                Field(addr, { addr = it; error = null }, Modifier.fillMaxWidth(), hint = stringResource(R.string.address_hint), mono = true)
-                error?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
-                Row(Modifier.padding(vertical = 8.dp)) {
-                    Button(stringResource(R.string.scan_qr), primary = false) { scanQr() }
-                    Spacer(Modifier.width(8.dp))
-                    Button(stringResource(R.string.open_chat), enabled = addr.isNotBlank()) {
-                        val text = addr
-                        adding = false; addr = ""; error = null
-                        AddressIntake.submit(text)
+    // Pulled down (Nov 28): the Local network link looks for the Wi-Fi again and FireFly
+    // announces, for when the list seems behind. No note: the status lights say what's up.
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(refreshing, onRefresh = {
+        refreshing = true
+        scope.launch { runCatching { Engine.obj("refresh_network") }; refreshing = false }
+    }, Modifier.fillMaxSize(), state = pull, indicator = {
+        PullToRefreshDefaults.Indicator(state = pull, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter),
+            containerColor = Amber.Panel, color = Amber.Ember)
+    }) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.conversations), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Button(stringResource(R.string.add_address), primary = false) { adding = !adding }
+                }
+                if (adding) Column(Modifier.padding(horizontal = 12.dp)) {
+                    Field(addr, { addr = it; error = null }, Modifier.fillMaxWidth(), hint = stringResource(R.string.address_hint), mono = true)
+                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
+                    Row(Modifier.padding(vertical = 8.dp)) {
+                        Button(stringResource(R.string.scan_qr), primary = false) { scanQr() }
+                        Spacer(Modifier.width(8.dp))
+                        Button(stringResource(R.string.open_chat), enabled = addr.isNotBlank()) {
+                            val text = addr
+                            adding = false; addr = ""; error = null
+                            AddressIntake.submit(text)
+                        }
                     }
                 }
             }
-        }
-        if (convs.isEmpty()) item { Empty(stringResource(R.string.no_conversations)) }
-        items(convs, key = { it.optString("peer") }) { c ->
-            val unread = c.optInt("unread")
-            Row(Modifier.fillMaxWidth().rowPress(onClick = { go(Route.Chat(c.optString("peer"))) }, onLongClick = { choosing = c to true }),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(c.nameText().ifBlank { shortHash(c.optString("peer")) }, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (c.optInt("outgoing") == 1) stateGlyph(c.optString("state")) + " " else "") +
-                        (if (!c.isNull("audio_mode")) "▶ " + stringResource(R.string.voice_note) else c.optString("content")),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(clock(c.optDouble("ts")), style = MaterialTheme.typography.labelSmall)
-                    if (unread > 0) Text("$unread", modifier = Modifier.padding(top = 4.dp).clip(Small).background(Amber.Ember)
-                        .padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Background))
+            if (convs.isEmpty()) item { Empty(stringResource(R.string.no_conversations)) }
+            items(convs, key = { it.optString("peer") }) { c ->
+                val unread = c.optInt("unread")
+                Row(Modifier.fillMaxWidth().rowPress(onClick = { go(Route.Chat(c.optString("peer"))) }, onLongClick = { choosing = c to true }),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.nameText().ifBlank { shortHash(c.optString("peer")) }, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text((if (c.optInt("outgoing") == 1) stateGlyph(c.optString("state")) + " " else "") +
+                            (if (!c.isNull("audio_mode")) "▶ " + stringResource(R.string.voice_note) else c.optString("content")),
+                            style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(clock(c.optDouble("ts")), style = MaterialTheme.typography.labelSmall)
+                        if (unread > 0) Text("$unread", modifier = Modifier.padding(top = 4.dp).clip(Small).background(Amber.Ember)
+                            .padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Background))
+                    }
                 }
             }
-        }
-        val nearby = peers.filter { it.optString("hash") !in talking }
-        if (nearby.isNotEmpty()) item {
-            Text(stringResource(R.string.heard_nearby), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp))
-        }
-        items(nearby, key = { "p" + it.optString("hash") }) { p ->
-            Row(Modifier.fillMaxWidth().rowPress(onClick = { go(Route.Chat(p.optString("hash"))) }, onLongClick = { choosing = p to false })) {
-                Text(p.nameText().ifBlank { shortHash(p.optString("hash")) }, style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f), maxLines = 1)
-                Text(hopsLabel(p), style = MaterialTheme.typography.labelSmall)
+            val nearby = peers.filter { it.optString("hash") !in talking }
+            if (nearby.isNotEmpty()) item {
+                Text(stringResource(R.string.heard_nearby), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp))
+            }
+            items(nearby, key = { "p" + it.optString("hash") }) { p ->
+                Row(Modifier.fillMaxWidth().rowPress(onClick = { go(Route.Chat(p.optString("hash"))) }, onLongClick = { choosing = p to false })) {
+                    Text(p.nameText().ifBlank { shortHash(p.optString("hash")) }, style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(hopsLabel(p), style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

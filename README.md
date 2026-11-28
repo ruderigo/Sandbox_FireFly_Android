@@ -15,11 +15,24 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.6.4-beta.88** (sandbox, for Stump 1.0.0-beta.88; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.6.5-beta.88** (sandbox, for Stump 1.0.0-beta.88; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.6.5-beta.88: the Local network link finds the Wi-Fi again; pull Chats down to refresh
+- **Started away from the Wi-Fi, FireFly never joined it on the Local network** (Nov 28, a
+  phone and an R36MAX on the same Wi-Fi): Reticulum's AutoInterface takes up the interfaces of
+  the moment it starts and never looks again, so it sat "online" with 0 bytes, never a neighbour
+  of the handheld or a computer Stump, until FireFly was quit and reopened. Now FireFly checks
+  every 10 s and attaches the link afresh when the phone joins, leaves or changes Wi-Fi (its
+  sockets are bound to one Wi-Fi network), then announces so the neighbours learn its address.
+- **Pull the Chats list down**: the same, by hand (looks for the Wi-Fi again, announces), with a
+  spinner until it's attached. Announces from either: at most one a minute. No note about LoRa
+  or Wi-Fi: the status lights at the top say that.
+- Re-attaching no longer leaves the old link's neighbours behind in Reticulum.
+- Test: run_local_relook.
 
 ### 0.6.4-beta.88: a Stump's time before 2020 is "time unknown" (Stump 1.0.0-beta.88)
 - **Messages misdated 1996 by an ESP32 Stump**: its room lines and DMs were
