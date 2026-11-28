@@ -157,7 +157,12 @@
     <string name="settings_saved_name">Saved · your new name is announced</string>
     <string name="settings_saved_radio">Saved · the radio retunes in a moment</string>
     <string name="starting">starting Reticulum</string>
-    <string name="stump_defaults_fill">Fill in the Stump defaults (915.0 MHz · 125 kHz · SF8 · 4/5 · 7 dBm)</string>
+    <string name="stump_defaults_fill">Fill in the Stump defaults (%1$s MHz · 125 kHz · SF8 · 4/5 · 7 dBm)</string>
+    <string name="region_from_country">Default here: %1$s MHz, from your country (%2$s).</string>
+    <string name="region_from_timezone">Default here: %1$s MHz, from your time zone (%2$s).</string>
+    <string name="region_undecided">Default: %1$s MHz. Your country and time zone don\'t say which band applies here: check the local rules.</string>
+    <string name="region_na">North America: 915 MHz</string>
+    <string name="region_eu">Europe: 868 MHz</string>
     <string name="room_checking">Checking which room you\'re in…</string>
     <string name="admin_menu">Admin</string>
     <string name="admin_wifi_only">Admin (Wi-Fi only)</string>
@@ -186,7 +191,7 @@
     <string name="reach_label">Reached</string>
     <string name="reach_wifi">Wi-Fi</string>
     <string name="reach_lora">LoRa</string>
-    <string name="reach_tcp">Internet (TCP)</string>
+    <string name="reach_tcp">TCP</string>
     <string name="reach_other">Another link</string>
     <string name="reach_none">No route yet</string>
     <string name="reach_direct">direct</string>
@@ -194,7 +199,7 @@
     <!-- Interfaces, line 1 (proposal-interface-names) -->
     <string name="if_local">Local network</string>
     <string name="if_lora">LoRa radio</string>
-    <string name="if_tcp">Internet (TCP)</string>
+    <string name="if_tcp">TCP</string>
     <string name="if_shared">Shared instance</string>
     <string name="traffic">Traffic</string>
     <string name="unblock">Unblock</string>

@@ -157,7 +157,12 @@
     <string name="settings_saved_name">Enregistré · votre nouveau nom est annoncé</string>
     <string name="settings_saved_radio">Enregistré · la radio se règle dans un instant</string>
     <string name="starting">démarrage de Reticulum</string>
-    <string name="stump_defaults_fill">Remplir avec les réglages des Bûches (915,0 MHz · 125 kHz · SF8 · 4/5 · 7 dBm)</string>
+    <string name="stump_defaults_fill">Remplir avec les réglages des Bûches (%1$s MHz · 125 kHz · SF8 · 4/5 · 7 dBm)</string>
+    <string name="region_from_country">Par défaut ici : %1$s MHz, d\'après votre pays (%2$s).</string>
+    <string name="region_from_timezone">Par défaut ici : %1$s MHz, d\'après votre fuseau horaire (%2$s).</string>
+    <string name="region_undecided">Par défaut : %1$s MHz. Votre pays et votre fuseau horaire n\'indiquent pas la bande à utiliser ici : vérifiez les règles locales.</string>
+    <string name="region_na">Amérique du Nord : 915 MHz</string>
+    <string name="region_eu">Europe : 868 MHz</string>
     <string name="room_checking">On vérifie dans quelle salle vous êtes…</string>
     <string name="admin_menu">Admin</string>
     <string name="admin_wifi_only">Admin (Wi-Fi seulement)</string>
@@ -186,7 +191,7 @@
     <string name="reach_label">Joint</string>
     <string name="reach_wifi">Wi-Fi</string>
     <string name="reach_lora">LoRa</string>
-    <string name="reach_tcp">Internet (TCP)</string>
+    <string name="reach_tcp">TCP</string>
     <string name="reach_other">Autre lien</string>
     <string name="reach_none">Pas encore de route</string>
     <string name="reach_direct">direct</string>
@@ -194,7 +199,7 @@
     <!-- Interfaces, line 1 (proposal-interface-names) -->
     <string name="if_local">Réseau local</string>
     <string name="if_lora">Radio LoRa</string>
-    <string name="if_tcp">Internet (TCP)</string>
+    <string name="if_tcp">TCP</string>
     <string name="if_shared">Instance partagée</string>
     <string name="traffic">Trafic</string>
     <string name="unblock">Débloquer</string>

@@ -71,9 +71,11 @@ def status():
         "wifi_stumps": _wifi_stumps(c),
         "radio_wanted": {k: c.settings["radio"][k] for k in
                          ("frequency", "bandwidth", "spreading_factor", "coding_rate", "tx_power")},
+        "radio_region": c.settings.region_status(),
         "keep_awake": bool(c.settings["radio"]["keep_awake"]),
         "voice_mode": c.settings["voice_mode"],
         "interfaces": c.interface_stats(),
+        "interface_notes": c.interface_notes(),
         "propagation": _propagation_status(c),
         "last_announce": c.last_announce or None,
         "note": c.status_note,
@@ -261,8 +263,7 @@ def propagation_set(on):
 
 
 def stump_defaults():
-    from .settings import STUMP_RADIO
-    return _j(STUMP_RADIO)
+    return _j(_need().settings.stump_defaults())
 
 
 # ------------------------------------------------------------------ radio

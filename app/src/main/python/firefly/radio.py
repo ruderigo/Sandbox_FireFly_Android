@@ -377,7 +377,9 @@ def _kind(port):
 
 
 def _iface_name(port):
-    return {"usb": "RNode USB", "ble": "RNode Bluetooth", "wifi": "RNode Wi-Fi"}.get(_kind(port), "RNode")
+    """'RNode' however it is plugged in (proposal-interface-names v2), so rnstatus reads
+    RNodeInterface[RNode] on every FireFly and Stump. How it is connected is in the radio's details."""
+    return "RNode"
 
 
 def _board(iface):

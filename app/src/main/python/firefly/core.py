@@ -39,6 +39,10 @@ SYNC_RETRY_WAITS_S = (10, 30)   # a failed round (no path, link failed) is retri
 SYNC_SOON_MIN_GAP_S = 120   # event-driven syncs (radio up, app opened) at most this often
 BEACON_ASK_GAP_S = 5        # at most one Stump-beacon path request per this, for announces heard
 PEERS_HEARD_MAX = 500       # contacts only ever heard (never written to, not saved, not a Stump) kept
+# The rows rnstatus hides unless asked for all (RNS/Utilities/rnstatus.py, Reticulum 1.6.1):
+# what Reticulum spawns per neighbour or per connected program. Recheck with a new Reticulum.
+_HIDDEN_ROWS = ("LocalInterface[", "TCPInterface[Client", "BackboneInterface[Client on",
+                "AutoInterfacePeer[", "WeaveInterfacePeer[", "I2PInterfacePeer[Connected peer")
 _MODE_NAMES = {0x01: "Full", 0x02: "Point-to-Point", 0x03: "Access Point", 0x04: "Roaming",
                0x05: "Boundary", 0x06: "Gateway"}     # rnstatus's words for Interface.mode
 LOCAL_NET_WATCH_S = 10      # how often the Local network link is checked against the Wi-Fi
@@ -217,10 +221,13 @@ class Core:
         wanted = []
         if self.settings["auto_interface"]:
             wanted.append(("Local network", None, None))
-        for i, peer in enumerate(self.settings["tcp_peers"]):
+        n = 0
+        for peer in self.settings["tcp_peers"]:
             host, _, port = str(peer).strip().rpartition(":")
             if host and port.isdigit():
-                name = f"TCP {host}:{port}"
+                # TCP, TCP 2…: Reticulum adds the address itself (TCPInterface[TCP/host:4242]).
+                name = "TCP" if n == 0 else f"TCP {n + 1}"
+                n += 1
                 wanted.append((name, TCPInterface.TCPClientInterface,
                                {"name": name, "target_host": host, "target_port": int(port)}))
         for name, cls, cfg in wanted:
@@ -344,7 +351,7 @@ class Core:
     def interface_stats(self):
         out = []
         for i in list(RNS.Transport.interfaces):
-            if getattr(i, "parent_interface", None) is not None:
+            if getattr(i, "parent_interface", None) is not None or str(i).startswith(_HIDDEN_ROWS):
                 # A neighbour the Local network link found (AutoInterfacePeer, nameless: the
                 # "None" rows of Nov 28). Counted in its parent; its traffic is shown with the
                 # person or Stump it is (path_traffic), as rnstatus counts peers, not lists them.
@@ -353,6 +360,9 @@ class Core:
                    "online": bool(getattr(i, "online", False)),
                    "rx": getattr(i, "rxb", 0), "tx": getattr(i, "txb", 0),
                    "bitrate": getattr(i, "bitrate", None),
+                   # Sizes as rnstatus writes them ("10.88 KB"), sent first.
+                   "tx_text": RNS.prettysize(getattr(i, "txb", 0) or 0),
+                   "rx_text": RNS.prettysize(getattr(i, "rxb", 0) or 0),
                    # As rnstatus prints it (proposal-interface-names, Nov 28): Type[name], the
                    # mode when not Full, an AutoInterface's peers "N reachable".
                    "rns": str(i)}
@@ -362,9 +372,12 @@ class Core:
             if any(c.__name__ == "AutoInterface" for c in type(i).__mro__):
                 row["peers"] = len(getattr(i, "peers", {}) or {})
             out.append(row)
-        for name, err in self.iface_errors.items():
-            out.append({"name": name, "type": "error", "online": False, "error": err, "rx": 0, "tx": 0})
         return out
+
+    def interface_notes(self):
+        """Notes about problems, shown in one place above the interface list, one line each
+        (a row itself says Up or Down and nothing more)."""
+        return [f"{name}: {err}" for name, err in self.iface_errors.items()]
 
     def path_traffic(self, hex_addr):
         """How this address is reached now, for its long-press card: over the Wi-Fi (the Local
