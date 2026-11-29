@@ -304,6 +304,9 @@ def remove_ble_device(address):
 
 
 # ------------------------------------------------------------------ Stump
+VERIFY_HEARD_S = 24 * 3600      # a LoRa Stump not heard for a day isn't offered "Verify me"
+
+
 def _auth_shown(c, key, auth):
     """What the Stump's screen says of verification. Over LoRa, a Stump from 1.0.0-beta.71
     takes our signed messages as proof: we're verified there with no /auth ever sent, so the
@@ -459,9 +462,15 @@ def stump_view(key, room=None, on_wifi=None):
         # It answers on the Wi-Fi now: its billboard and files can be had there.
         node["wifi_alt_online"] = bool(alt and alt.get("online"))
     # "Verify me" is offered only where it can be done now: a Stump that answers on the Wi-Fi,
-    # or one something can carry a message to. Not for a Stump that is offline (Nov 29).
-    node["can_verify"] = bool(node.get("reachable") if key.startswith("mesh:")
-                              else (c.store.stump_node(key) or {}).get("online"))
+    # or, over LoRa, one something can carry a message to AND that was heard in the last day
+    # (a Stump announces every hour). Not for a Stump that is offline, or an old one that
+    # will never come back (Nov 29).
+    saved = c.store.stump_node(key) or {}
+    if key.startswith("mesh:"):
+        heard = time.time() - float(saved.get("last_seen") or 0) < VERIFY_HEARD_S
+        node["can_verify"] = bool(node.get("reachable") and heard)
+    else:
+        node["can_verify"] = bool(saved.get("online"))
     return _j(node)
 
 

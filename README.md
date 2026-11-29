@@ -47,7 +47,8 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
   The screen and the Stumps list now say *verified* there. With Stump 1.0.0-beta.89, entering over
   LoRa is also quicker on the Stump's side (its answer at once, one message instead of three).
 - **No "Verify me" for a Stump that is offline.** The button shows only where verifying can be
-  done now: a Stump answering on the Wi-Fi, or one a message can be carried to.
+  done now: a Stump answering on the Wi-Fi, or, over LoRa, one a message can be carried to and
+  that was heard in the last day. An old Stump that will never come back no longer offers it.
 - Tests: `engine-tests/run_interface_names.py` (new), `run_path_traffic.py`, `run_lora_auth.py`.
 
 ### 0.6.6-beta.88: interfaces the rnstatus way; how a person or a Stump is reached, in its long-press card

@@ -102,6 +102,11 @@ check("a Stump that can be reached may offer 'Verify me'", view(K)["can_verify"]
 reach["on"] = False
 check("an offline Stump (no radio, no route) offers no 'Verify me'", view(K)["can_verify"] is False, view(K).get("can_verify"))
 reach["on"] = True
+c.store.upsert_stump_node(K, "mesh", LX, last_seen=time.time() - 2 * 24 * 3600)
+check("an old Stump, not heard for two days, offers no 'Verify me' even with the radio on",
+      view(K)["can_verify"] is False, view(K).get("can_verify"))
+c.store.upsert_stump_node(K, "mesh", LX, last_seen=time.time())
+check("heard again: it does", view(K)["can_verify"] is True, view(K).get("can_verify"))
 check("a beta.70 Stump still shows what its /auth gave", shown(K) == (c.store.stump_node(K) or {}).get("auth"), shown(K))
 c._on_stump_beacon(LX2, "Neuf", "1.0.0-beta.71", [], boot="n0002")
 check("...it restarts: still in, nothing sent", gate(K2)["state"] == "ok" and sent == [], sent)
