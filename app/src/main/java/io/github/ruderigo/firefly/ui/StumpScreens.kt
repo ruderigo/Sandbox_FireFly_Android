@@ -232,7 +232,9 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             when (auth) {
                 "ok" -> Text(stringResource(R.string.verified), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
                 "waiting" -> Text(stringResource(R.string.verifying), style = MaterialTheme.typography.labelMedium)
-                else -> Button(stringResource(R.string.verify_identity), primary = false) { Engine.fire("stump_auth", key) }
+                // Only where it can be done now: not for a Stump that is offline (Nov 29).
+                else -> if (view.optBoolean("can_verify", true))
+                    Button(stringResource(R.string.verify_identity), primary = false) { Engine.fire("stump_auth", key) }
             }
             // Its /admin page (Nov 18): over the Wi-Fi only, where it answers now; else greyed.
             val adminBase = webKey?.substringAfter("wifi:")

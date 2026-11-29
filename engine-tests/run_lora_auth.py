@@ -95,6 +95,13 @@ listed = lambda k: next((n.get("auth") for n in json.loads(api.stump_nodes()) if
 check("...and its screen says verified (no 'Verify me' button), in the Stumps list too",
       shown(K2) == "ok" and listed(K2) == "ok" and (c.store.stump_node(K2) or {}).get("auth") != "ok",
       (shown(K2), listed(K2)))
+view = lambda k: json.loads(api.stump_view(k))
+reach = {"on": True}
+c.can_reach = lambda peer: reach["on"]
+check("a Stump that can be reached may offer 'Verify me'", view(K)["can_verify"] is True, view(K).get("can_verify"))
+reach["on"] = False
+check("an offline Stump (no radio, no route) offers no 'Verify me'", view(K)["can_verify"] is False, view(K).get("can_verify"))
+reach["on"] = True
 check("a beta.70 Stump still shows what its /auth gave", shown(K) == (c.store.stump_node(K) or {}).get("auth"), shown(K))
 c._on_stump_beacon(LX2, "Neuf", "1.0.0-beta.71", [], boot="n0002")
 check("...it restarts: still in, nothing sent", gate(K2)["state"] == "ok" and sent == [], sent)

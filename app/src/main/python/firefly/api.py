@@ -458,6 +458,10 @@ def stump_view(key, room=None, on_wifi=None):
         node["wifi_alt"] = alt["key"] if alt else None
         # It answers on the Wi-Fi now: its billboard and files can be had there.
         node["wifi_alt_online"] = bool(alt and alt.get("online"))
+    # "Verify me" is offered only where it can be done now: a Stump that answers on the Wi-Fi,
+    # or one something can carry a message to. Not for a Stump that is offline (Nov 29).
+    node["can_verify"] = bool(node.get("reachable") if key.startswith("mesh:")
+                              else (c.store.stump_node(key) or {}).get("online"))
     return _j(node)
 
 
