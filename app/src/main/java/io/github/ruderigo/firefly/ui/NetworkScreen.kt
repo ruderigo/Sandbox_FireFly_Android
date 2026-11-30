@@ -146,6 +146,14 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
             }
         }
         item { Text(stringResource(R.string.interfaces), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp)) }
+        // Notes about problems: in one place above the list, one line each (proposal-interface-names
+        // v2). A row below says up or down and nothing more.
+        val notes = listOfNotNull(status.optString("note").takeIf { it.isNotBlank() && it != "null" }) +
+            (status.optJSONArray("interface_notes")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList())
+        items(notes) { n ->
+            Text(n, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error))
+        }
         items((status.optJSONArray("interfaces")?.objects() ?: emptyList())) { i ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(Small).background(if (i.optBoolean("online")) Amber.Ember else Amber.Dim))
@@ -160,9 +168,10 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                         if (i.has("peers")) "Peers: ${i.optInt("peers")} reachable" else null)
                     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "),
                         style = MaterialTheme.typography.labelSmall.copy(color = Amber.Dim))
-                    i.optString("error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
                 }
-                Text("↑ %s  ↓ %s".format(bytes(i.optLong("tx")), bytes(i.optLong("rx"))), style = MaterialTheme.typography.labelSmall)
+                // Sent first, and sizes as rnstatus writes them ("10.88 KB").
+                Text("↑%s  ↓%s".format(i.optString("tx_text").ifBlank { bytes(i.optLong("tx")) },
+                    i.optString("rx_text").ifBlank { bytes(i.optLong("rx")) }), style = MaterialTheme.typography.labelSmall)
             }
         }
         item { Spacer(Modifier.height(24.dp)) }

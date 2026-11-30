@@ -88,12 +88,33 @@ check("a beta.71 Stump heard: FireFly announces itself", len(announces) == 2, an
 c.store.upsert_stump_node(K2, "mesh", LX2, name="Neuf", last_seen=time.time())
 s2 = session(K2)
 check("beta.71, first time: in at once, no /auth", gate(K2)["state"] == "ok" and sent == [], sent)
+# The Stump's screen (Nov 28): it read the saved "auth", still "none" here since no /auth was ever
+# sent, and offered "Verify me"; pressed over LoRa at 800 m, the whole /auth ran for nothing.
+shown = lambda k: json.loads(api.stump_view(k)).get("auth")
+listed = lambda k: next((n.get("auth") for n in json.loads(api.stump_nodes()) if n.get("key") == k), None)
+check("...and its screen says verified (no 'Verify me' button), in the Stumps list too",
+      shown(K2) == "ok" and listed(K2) == "ok" and (c.store.stump_node(K2) or {}).get("auth") != "ok",
+      (shown(K2), listed(K2)))
+view = lambda k: json.loads(api.stump_view(k))
+reach = {"on": True}
+c.can_reach = lambda peer: reach["on"]
+check("a Stump that can be reached may offer 'Verify me'", view(K)["can_verify"] is True, view(K).get("can_verify"))
+reach["on"] = False
+check("an offline Stump (no radio, no route) offers no 'Verify me'", view(K)["can_verify"] is False, view(K).get("can_verify"))
+reach["on"] = True
+c.store.upsert_stump_node(K, "mesh", LX, last_seen=time.time() - 2 * 24 * 3600)
+check("an old Stump, not heard for two days, offers no 'Verify me' even with the radio on",
+      view(K)["can_verify"] is False, view(K).get("can_verify"))
+c.store.upsert_stump_node(K, "mesh", LX, last_seen=time.time())
+check("heard again: it does", view(K)["can_verify"] is True, view(K).get("can_verify"))
+check("a beta.70 Stump still shows what its /auth gave", shown(K) == (c.store.stump_node(K) or {}).get("auth"), shown(K))
 c._on_stump_beacon(LX2, "Neuf", "1.0.0-beta.71", [], boot="n0002")
 check("...it restarts: still in, nothing sent", gate(K2)["state"] == "ok" and sent == [], sent)
 s2 = restart_firefly(K2)
 check("...FireFly restarts: still in, nothing sent", gate(K2)["state"] == "ok" and sent == [], sent)
 s2.post("/auth")
 check("...typing /auth by hand still sends it", "/auth" in sent, sent)
+check("...and while that /auth is on its way the screen says verifying", shown(K2) == "waiting", shown(K2))
 
 # a real beacon: the version item is "Beta A", the full release is in caps "r"
 import RNS.vendor.umsgpack as msgpack

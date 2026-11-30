@@ -71,9 +71,11 @@ def status():
         "wifi_stumps": _wifi_stumps(c),
         "radio_wanted": {k: c.settings["radio"][k] for k in
                          ("frequency", "bandwidth", "spreading_factor", "coding_rate", "tx_power")},
+        "radio_region": c.settings.region_status(),
         "keep_awake": bool(c.settings["radio"]["keep_awake"]),
         "voice_mode": c.settings["voice_mode"],
         "interfaces": c.interface_stats(),
+        "interface_notes": c.interface_notes(),
         "propagation": _propagation_status(c),
         "last_announce": c.last_announce or None,
         "note": c.status_note,
@@ -261,8 +263,7 @@ def propagation_set(on):
 
 
 def stump_defaults():
-    from .settings import STUMP_RADIO
-    return _j(STUMP_RADIO)
+    return _j(_need().settings.stump_defaults())
 
 
 # ------------------------------------------------------------------ radio
@@ -303,6 +304,20 @@ def remove_ble_device(address):
 
 
 # ------------------------------------------------------------------ Stump
+VERIFY_HEARD_S = 24 * 3600      # a LoRa Stump not heard for a day isn't offered "Verify me"
+
+
+def _auth_shown(c, key, auth):
+    """What the Stump's screen says of verification. Over LoRa, a Stump from 1.0.0-beta.71
+    takes our signed messages as proof: we're verified there with no /auth ever sent, so the
+    saved "auth" (set only by a real /auth or a Wi-Fi greeting) stayed "none" and the screen
+    offered "Verify me": pressed, it ran the whole /auth over LoRa for nothing (Nov 28, at
+    800 m: "long long"). Now it reads verified; a /auth already on its way still shows."""
+    if key.startswith("mesh:") and auth != "waiting" and c.lora_signed(key.partition(":")[2]):
+        return "ok"
+    return auth
+
+
 def stump_nodes(on_wifi=None):
     """One entry per Stump: a node reached over both LoRa and Wi-Fi (the same LXMF address,
     which a Wi-Fi node gives in its poll) is one row. The row is the transport to open first
@@ -314,6 +329,7 @@ def stump_nodes(on_wifi=None):
         if r["transport"] == "mesh":
             r["hops"] = c.hops(r["address"])
             r["lxmf"] = r["address"]
+            r["auth"] = _auth_shown(c, r["key"], r.get("auth"))
     groups, order = {}, []
     for r in rows:
         g = r.get("lxmf") or r["key"]
@@ -432,7 +448,7 @@ def stump_view(key, room=None, on_wifi=None):
     node["key"] = key
     node["moved_to"] = key if key != asked else None      # the screen follows the Stump to its new address
     sess.auth_timed_out()
-    node["auth"] = (c.store.stump_node(key) or {}).get("auth", node.get("auth"))
+    node["auth"] = _auth_shown(c, key, (c.store.stump_node(key) or {}).get("auth", node.get("auth")))
     node["auth_detail"] = (c.store.stump_node(key) or {}).get("auth_detail", node.get("auth_detail"))
     node["verify"] = dict(sess.verify)
     lx = node.get("lxmf") or (key.partition(":")[2] if key.startswith("mesh:") else None)
@@ -445,6 +461,16 @@ def stump_view(key, room=None, on_wifi=None):
         node["wifi_alt"] = alt["key"] if alt else None
         # It answers on the Wi-Fi now: its billboard and files can be had there.
         node["wifi_alt_online"] = bool(alt and alt.get("online"))
+    # "Verify me" is offered only where it can be done now: a Stump that answers on the Wi-Fi,
+    # or, over LoRa, one something can carry a message to AND that was heard in the last day
+    # (a Stump announces every hour). Not for a Stump that is offline, or an old one that
+    # will never come back (Nov 29).
+    saved = c.store.stump_node(key) or {}
+    if key.startswith("mesh:"):
+        heard = time.time() - float(saved.get("last_seen") or 0) < VERIFY_HEARD_S
+        node["can_verify"] = bool(node.get("reachable") and heard)
+    else:
+        node["can_verify"] = bool(saved.get("online"))
     return _j(node)
 
 

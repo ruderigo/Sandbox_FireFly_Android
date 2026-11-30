@@ -1,12 +1,13 @@
-"""Entering after a while: the room is checked first (Nov 21).
+"""Entering after a while over Wi-Fi: the room is checked first (Nov 21). Over LoRa: shown at once (Nov 29).
 
     python3 run_room_check.py
 
 Opening a Stump not heard from for a while showed the room FireFly last saw until the Stump's
-answer moved it (seconds over LoRa): the wrong room, for a moment. Now, entering after a while,
-the room view says "checking" until the Stump answers which room it has us in, then shows that
-room; never longer than 30 s over LoRa or 6 s over Wi-Fi. Over LoRa FireFly announces first
-(unless it did in the last minute), so the Stump has its route to answer.
+answer moved it: the wrong room, for a moment. Over Wi-Fi, entering after a while, the room
+view says "checking" until the poll answers which room the Stump has us in; never longer than
+6 s. Over LoRa there's nothing to check since Stump 1.0.0-beta.91: FireFly says "I'm here" in
+one packet and shows the room at once (run_lora_here.py). It still announces first (unless it
+did in the last minute), so the Stump has its route and its key.
 """
 import json, os, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,21 +43,15 @@ c.announce = _ann
 c.last_announce = 0
 
 # ---- LoRa
+here = []
+c.here = lambda peer_hex: here.append(peer_hex)
 enter()
-check("...it announces first, so the Stump has our route to answer (Nov 21)", len(announces) == 1, announces)
-check("LoRa, entering after a while: the room is being checked (the /names on entering)",
-      view().get("checking_room") is True and sent == ["/names"], (view().get("checking_room"), sent))
-sess._handle(stump.parse_line("#lora-mesh: carol"))
-v = view()
-check("...the Stump's answer: checked, and the room it has us in is shown", v.get("checking_room") is False
-      and v.get("room") == "lora-mesh", (v.get("checking_room"), v.get("room")))
-enter()
-check("entering again soon after: nothing to check, the room straight away", view().get("checking_room") is False)
+check("...it announces first, so the Stump has our route and our key (Nov 21)", len(announces) == 1, announces)
+check("LoRa, entering after a while: \"I'm here\" in one message, nothing to check, the room at once",
+      view().get("checking_room") is False and here == [LX] and sent == [], (view().get("checking_room"), here, sent))
 sess.pipe.sent_at = time.time() - 5 * 60
 enter()
-check("...checking again within a minute of announcing: no second announce", len(announces) == 1, announces)
-sess.here_at -= sess.CHECK_LORA_S + 1                    # no answer at all
-check("...no answer within 30 s: the room is shown anyway", view().get("checking_room") is False)
+check("...entering again within a minute of announcing: no second announce", len(announces) == 1 and len(here) == 2, (announces, here))
 
 # ---- Wi-Fi (the same session as if over Wi-Fi: its kind, its poll)
 sess.here_room = None

@@ -136,27 +136,35 @@ if STUMP_REL >= 71:
               f" {len(_unpacked)} received", flush=True)
         check("...what FireFly sent it went packed (and the Stump understood it)", any(x == b"/whoami" for x, _ in _packed), _packed[:3])
         check("...what it sent back came packed, and FireFly read it", any(o.startswith(b"verified as") for o in _unpacked), _unpacked[:3])
-    # Entering said "I'm here": /names went out, and its answer came back.
-    check("entering sent /names (the Stump keeps a LoRa client 5 min after its last message)",
-          "/names" in sent, sent)
-    check("...its answer arrived", wait(lambda: any(b.startswith("#") and ":" in b for b in lines()), 120), lines()[-4:])
+    # Entering said "I'm here": a message with no text, one packet (Stump beta.91). No /names
+    # by itself: the list is asked by hand.
+    check("entering sent no /names by itself", "/names" not in sent, sent)
+    check("...and nothing to check: the room at once", json.loads(api.stump_view(K)).get("checking_room") is False)
+    if STUMP_REL >= 91:
+        time.sleep(8)
+        # (This Stump has no radio, so it lands a mesh client in #main and says so: the one
+        # line. With a radio it's #lora-mesh, and nothing is said.)
+        check("the Stump answered \"I'm here\" with no greeting and nothing from before; the room only when it isn't #lora-mesh",
+              [b for b in lines() if b.startswith("→")] in ([], ["→ #main"]) and not any("Concierge" in b or "Bonjour" in b for b in lines()),
+              lines()[-6:])
+    # The Stump has us in the room: /names by hand is answered with the room's list.
+    sess.post("/names")
+    check("/names by hand: its answer arrives", wait(lambda: any(b.startswith("#") and ":" in b for b in lines()), 120), lines()[-4:])
     # Away in #main, then quiet past the Stump's timeout (45 s here): it lets FireFly go.
     sess.post("/join main")
     check("joined #main", wait(lambda: stump.same_room(sess.room or "", "main"), 120), sess.room)
-    sess.pipe.sent_at = 0                      # (not the real clock's 4 minutes: the test's 45 s)
+    sess.pipe.sent_at = time.time() - 5 * 60   # (not the real clock's 4 minutes: the test's 45 s)
     time.sleep(70)
     n = len(sent)
     json.loads(api.stump_verify(K, True))
-    check("entering after the timeout: /names again", sent[n:n + 1] == ["/names"], sent[n:])
-    check("...the room shows 'checking' meanwhile, not the room last seen (Nov 21)",
-          json.loads(api.stump_view(K)).get("checking_room") is True)
-    t_check = time.time()
-    check("...until the Stump's answer, then the room it has FireFly in",
-          wait(lambda: json.loads(api.stump_view(K)).get("checking_room") is False and sess.here_room is None, 60),
-          json.loads(api.stump_view(K)).get("room"))
-    print(f"     checked in {time.time() - t_check:.1f} s; room shown: #{json.loads(api.stump_view(K)).get('room')}", flush=True)
-    check("...and its answer arrived: FireFly in the room the Stump has it in, nothing else sent",
-          wait(lambda: sess.here_room is None, 120) and "/join lora-mesh" not in sent[n:], (sess.room, sent[n:]))
+    check("entering after the timeout: \"I'm here\" again, no /names, the room at once",
+          sent[n:] == [] and json.loads(api.stump_view(K)).get("checking_room") is False, sent[n:])
+    # Back within the hour: the Stump puts FireFly back in #main, and says so (it isn't #lora-mesh).
+    check("...the Stump has FireFly back in #main (a line said there reaches it)",
+          wait(lambda: stump.same_room(sess.room or "", "main"), 60), sess.room)
+    sess.post("/names")
+    n2 = len(lines())
+    check("...and answers there", wait(lambda: any(b.startswith("#main") for b in lines()[n2:]), 120), lines()[-4:])
 else:
     check("an older Stump: FireFly still sends /auth", "/auth" in sent, sent)
 

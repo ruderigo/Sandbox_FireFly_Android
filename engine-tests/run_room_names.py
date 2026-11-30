@@ -4,8 +4,8 @@
 
 In #lora-mesh, people on other Stumps (nick@stump) are only in /names: a Wi-Fi poll's "users"
 lists this Stump's people, and each poll overwrote the list. Now FireFly asks /names on
-entering a room (answer shown), keeps it per room, merges it with each poll's list, and over
-Wi-Fi asks again every minute, quietly. Over LoRa: on entry only.
+entering a room over Wi-Fi (answer shown), keeps it per room, merges it with each poll's list, and over
+Wi-Fi asks again every minute, quietly. Over LoRa: only when asked by hand (Nov 29).
 """
 import json, os, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,15 +30,19 @@ sess.pipe.send = lambda line, control=False: sent.append(line) or 1
 users = lambda room: json.loads(api.stump_view(K, room)).get("users")
 lines = lambda room: [l["body"] for l in json.loads(api.stump_view(K, room))["lines"]]
 
-# ---- LoRa: entering a room asks /names once
+# ---- LoRa: /names is asked by hand, never by itself (Nov 29: just in time; each is a message,
+# its proof and an answer on the radio)
 sess.room = "main"
 sess._set_room("lora-mesh", "moved")
-check("entering #lora-mesh: /names sent at once", sent.count("/names") == 1, sent)
+check("over LoRa, entering #lora-mesh: no /names by itself", sent.count("/names") == 0, sent)
+sess.command("/names")                          # the refresh button
+check("...asked by hand: sent", sent.count("/names") == 1, sent)
 sess._handle(stump.parse_line("#lora-mesh: @alice, bob@parc, carol@gare"))
 check("...everyone, other Stumps included", users("lora-mesh") == ["alice", "bob@parc", "carol@gare"], users("lora-mesh"))
 check("...the answer is shown", any("bob@parc" in b for b in lines("lora-mesh")), lines("lora-mesh")[-3:])
 sess._names_for_room()
 check("over LoRa: not asked again while in the room", sent.count("/names") == 1, sent)
+sess.names_asked, sess.names_asked_at = "lora-mesh", time.time()     # (as a Wi-Fi session that entered this room has them)
 
 # ---- a poll (Wi-Fi) lists this Stump's people only: they're merged, not a replacement
 sess.on_http_poll({"room": "lora-mesh", "users": ["alice", "dave"], "messages": []})

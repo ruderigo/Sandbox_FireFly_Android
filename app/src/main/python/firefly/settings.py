@@ -9,8 +9,11 @@ import os
 import tempfile
 from dataclasses import dataclass
 
+from . import region
+
 # The provisioner defaults of the Stump network. Radio settings MUST match the
 # other nodes exactly: a mismatched radio doesn't error, it just hears nothing.
+# The frequency here is North America's; Europe's default is 868 MHz (region.py).
 STUMP_RADIO = {
     "frequency": 915_000_000,
     "bandwidth": 125_000,
@@ -32,6 +35,7 @@ DEFAULTS = {
         keep_awake=True,             # hold a partial wake lock while a radio is attached
         **STUMP_RADIO,
     ),
+    "radio_region": None,            # how the default frequency was picked (region.py); None: not yet
     "auto_interface": True,          # zero-conf discovery on Wi-Fi
     "tcp_peers": [],                 # ["host:port", ...] internet or LAN entrypoints
     "rnode_hosts": [],               # Wi-Fi RNodes by host/IP
@@ -110,6 +114,11 @@ class Settings:
                 self.data["settings_version"] = 4
                 self.save()
         except FileNotFoundError:
+            # A first start: the radio's default frequency follows where the phone is (its
+            # network's or SIM's country, else its time zone): 915 MHz in North America,
+            # 868 MHz in Europe, else 915.
+            country, tz = region.android_place()
+            self.apply_region(region.decide(country=country, timezone=tz or region.system_timezone()))
             self.save()
         except (ValueError, OSError):
             try:
@@ -118,12 +127,36 @@ class Settings:
                 pass
             self.data = copy.deepcopy(DEFAULTS)
             self.save()
+        if self.data.get("radio_region") is None:
+            # Settings from before the region default: the frequency in use is never changed.
+            self.data["radio_region"] = {"region": None, "source": "kept", "from": "",
+                                         "frequency": self.data["radio"].get("frequency")}
         try:
             self.validate()
         except (TypeError, ValueError, KeyError):
             self.data["radio"] = copy.deepcopy(DEFAULTS["radio"])
             self.validate()
             self.save()
+
+    def apply_region(self, decision):
+        """Set the radio's frequency from a region decision (region.decide) and remember how
+        it was picked. Only ever called for a first start."""
+        self.data["radio"]["frequency"] = int(decision["frequency"])
+        self.data["radio_region"] = dict(decision)
+
+    def stump_defaults(self):
+        """The Stump network's radio defaults, on this region's frequency."""
+        reg = (self.data.get("radio_region") or {}).get("region")
+        return dict(STUMP_RADIO, frequency=region.FREQ.get(reg, region.FREQ[region.FALLBACK]))
+
+    def region_status(self):
+        """For the radio screen: how the default was picked, and whether it still stands
+        ("set": the frequency was changed by hand since)."""
+        d = dict(self.data.get("radio_region") or {})
+        if d.get("source") != "kept" and d.get("frequency") != self.data["radio"]["frequency"]:
+            d["source"] = "set"
+        d["stump_frequency"] = self.stump_defaults()["frequency"]
+        return d
 
     def validate(self):
         r = self.data["radio"]

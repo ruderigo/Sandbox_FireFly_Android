@@ -87,6 +87,11 @@ class MeshPipe:
             return self.core.send(self.node_hex, line, method="opportunistic")
         return self.core.send(self.node_hex, line, method="auto", allow_propagation=False)
 
+    def here(self):
+        """Entering: "I'm here", a message with no text (one packet)."""
+        self.sent_at = time.time()
+        self.core.here(self.node_hex)
+
     def send_voice(self, nick, mode, data):
         return self.core.send(self.node_hex, f"/msg {nick}", method="auto", allow_propagation=False,
                               audio=(mode, data))
@@ -635,11 +640,14 @@ class StumpSession:
         return out
 
     def _names_for_room(self):
-        """Entering a room: /names at once (its answer shown), so the list is full straight away,
-        people on other Stumps included. Over Wi-Fi, again every minute, quietly."""
+        """Entering a room over Wi-Fi: /names at once (its answer shown), so the list is full
+        straight away, people on other Stumps included; again every minute, quietly. Over LoRa:
+        never by itself (each is a message, its proof and an answer on the radio)."""
         room = (self.room or "").lstrip("#")
         if not room or self.hello == "required":
             return
+        if self.pipe.kind != WIFI:
+            return          # over LoRa the list is asked by hand (the refresh button): just in time
         now = time.time()
         if self.names_asked != room:
             self.names_asked, self.names_asked_at = room, now
@@ -844,25 +852,42 @@ class StumpSession:
     PRESENT_S = 4 * 60
 
     def _here(self):
-        """Entering over LoRa, quiet for PRESENT_S or more: /names, so the Stump has us in the
-        room again. If it had let us go, its answer says where it has us: FireFly follows."""
-        if self.pipe.kind == WIFI or time.time() - getattr(self.pipe, "sent_at", 0) < self.PRESENT_S:
+        """Entering over LoRa, quiet for PRESENT_S or more: "I'm here", a message with no text,
+        so the Stump has us in the room again. One packet; the Stump answers nothing, and the
+        room shows at once (Stump 1.0.0-beta.91; it was /names, and a wait for its answer).
+
+        Which room: a Stump keeps the room of someone gone quiet for an hour (BACK_S) and puts
+        them back in it; it says so ("→ #room") unless that room is #lora-mesh. Past the hour
+        it's #lora-mesh, and nothing is said: so that's what we show from then on."""
+        if self.pipe.kind == WIFI:
             return
-        room = (self.room or "").lstrip("#")
-        self.here_room = room or None
-        self.here_at = time.time()
-        if room:
-            self.names_asked, self.names_asked_at = room, time.time()
-            self.names_quiet.discard(room)
-        # Our announce first (Nov 21): the Stump answers once it has our route, and after a
-        # while (a switch from its Wi-Fi, a quiet spell) it may not; announcing by hand fixed
-        # it. Not if we announced within the last minute: the air stays quiet.
+        quiet = time.time() - getattr(self.pipe, "sent_at", 0)
+        if quiet < self.PRESENT_S:
+            return
+        self.here_room = None
+        if quiet > self.BACK_S:
+            self._landed_anew()
+        # Our announce first (Nov 21): the Stump takes our message once it has our route and
+        # our key, and after a while (a switch from its Wi-Fi, a quiet spell) it may not;
+        # announcing by hand fixed it. Not if we announced within the last minute: the air
+        # stays quiet.
         if time.time() - getattr(self.core, "last_announce", 0) > self.ANNOUNCE_GAP_S:
             try:
                 self.core.announce()
             except Exception as e:
-                RNS.log(f"announce before the room check failed: {e}", RNS.LOG_DEBUG)
-        self.pipe.send("/names")
+                RNS.log(f"announce before entering failed: {e}", RNS.LOG_DEBUG)
+        self.pipe.here()
+
+    BACK_S = 3600               # how long a Stump keeps the room of someone gone quiet (rrc_mesh BACK_S)
+
+    def _landed_anew(self):
+        """The Stump no longer has a room for us (an hour's quiet, or it restarted): our next
+        message lands us in #lora-mesh, and from beta.91 it says nothing then. It does say
+        "→ #room" when it lands us anywhere else (#main from a tiered #lora-mesh, #wifi-mesh
+        over a chain), and that is followed as before."""
+        if self.room and not stump.same_room(self.room, MESH_LANDING_ROOM):
+            self.landing = MESH_LANDING_ROOM
+            self._set_room(MESH_LANDING_ROOM, ours=True)
 
     # Entering after a while (Nov 21): which room the Stump has us in is checked first, and
     # the room screen shows "checking" meanwhile instead of the room we last saw.
@@ -916,6 +941,8 @@ class StumpSession:
         """The Stump restarted (a new boot id in its beacon): it no longer knows we proved who we
         are. Not "verified" any more; and if we had verified this run (the Stump is in use),
         verify again now, quietly."""
+        if self.pipe.kind != WIFI:
+            self._landed_anew()                 # it no longer remembers the room we were in
         if self._lora_signed():
             return                              # beta.71+ over LoRa: our signed messages still prove it
         was = self.verify["state"]

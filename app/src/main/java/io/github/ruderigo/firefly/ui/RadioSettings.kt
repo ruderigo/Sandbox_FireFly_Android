@@ -118,8 +118,14 @@ fun RadioChannelEditor() {
             Spacer(Modifier.width(8.dp))
             Labeled("dBm", Modifier.weight(1f)) { Field(txp, { txp = it }, Modifier.fillMaxWidth(), mono = true, number = true) }
         }
-        Text(stringResource(R.string.stump_defaults_fill), modifier = Modifier.padding(top = 6.dp).clip(Small)
-            .clickable { freq = "915.000"; bw = 125_000; sf = "8"; cr = "5"; txp = "7" }.padding(vertical = 4.dp),
+        // The default frequency follows the region (915 MHz in North America, 868 MHz in Europe):
+        // how it was picked, and the two to choose from. Each fills in the field; Save applies it.
+        val region = status.optJSONObject("radio_region") ?: JSONObject()
+        RegionDefault(region) { freq = it }
+        val stumpMhz = region.optLong("stump_frequency", 915_000_000L) / 1e6
+        Text(stringResource(R.string.stump_defaults_fill, "%.0f".format(java.util.Locale.ROOT, stumpMhz)),
+            modifier = Modifier.padding(top = 6.dp).clip(Small)
+            .clickable { freq = "%.3f".format(java.util.Locale.ROOT, stumpMhz); bw = 125_000; sf = "8"; cr = "5"; txp = "7" }.padding(vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
         OnAir(status)
         SaveRow(dirty = radioDirty, valid = radioValid, problem = R.string.radio_invalid,
@@ -155,5 +161,29 @@ fun AnnouncingSection() {
             commitSettings(JSONObject().put("announce_interval_min", announce.toInt()))
         }
         SavedNote(note)
+    }
+}
+
+/** How the radio's default frequency was picked (the phone's country, else its time zone), and
+ *  the two regions to choose from. Nothing is said once the frequency was set by hand. */
+@Composable
+private fun RegionDefault(region: JSONObject, pick: (String) -> Unit) {
+    val mhz = "%.0f".format(java.util.Locale.ROOT, region.optLong("frequency", 915_000_000L) / 1e6)
+    val from = region.optString("from")
+    val how = when (region.optString("source")) {
+        "country" -> stringResource(R.string.region_from_country, mhz, from)
+        "timezone" -> stringResource(R.string.region_from_timezone, mhz, from)
+        "none" -> stringResource(R.string.region_undecided, mhz)
+        else -> null
+    }
+    Column(Modifier.padding(top = 6.dp)) {
+        if (how != null) Text(how, style = MaterialTheme.typography.bodySmall)
+        Row {
+            Text(stringResource(R.string.region_na), modifier = Modifier.clip(Small).clickable { pick("915.000") }.padding(vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+            Spacer(Modifier.width(16.dp))
+            Text(stringResource(R.string.region_eu), modifier = Modifier.clip(Small).clickable { pick("868.000") }.padding(vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+        }
     }
 }

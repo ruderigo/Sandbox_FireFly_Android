@@ -15,11 +15,60 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.6.6-beta.88** (sandbox, for Stump 1.0.0-beta.88; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.6.8-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.6.8-beta.91: entering a Stump over LoRa is one packet
+
+From a field test (29 Nov): close to a minute to enter LaBuche from 800 m, while a direct message
+at the same distance was quick. Entering was doing too much.
+
+- **"I'm here" is a message with no text.** Entering a Stump over LoRa after 4 quiet minutes sent
+  `/names`: a message, its proof, the Stump's answer and its proof, and the room showed "checking"
+  until that answer, up to 30 seconds. Now it's one packet, the Stump answers nothing (from Stump
+  1.0.0-beta.91), and the room shows at once.
+- **The list of who's there is asked by hand over LoRa** (the refresh button). FireFly no longer
+  asks `/names` by itself there, on entering or on changing rooms. Over Wi-Fi nothing changes.
+- **Which room:** `#lora-mesh`. A Stump says `→ #room` only when it has you somewhere else, and
+  FireFly follows that as before. After an hour's quiet, or when the Stump restarted, FireFly
+  shows `#lora-mesh` again, as the Stump has it.
+- With a Stump before beta.91 it works the same; that Stump answers "I'm here" once with its
+  landing line and greeting.
+- Tests: `run_lora_here.py`, `run_room_check.py`; `run_real_lora_proof.py` against the real
+  Stump code (entering, `/names` by hand, back after the Stump's timeout).
+
+### 0.6.7-beta.88: the same interface names as every FireFly and Stump; the radio's default frequency from the region
+
+- **Interface names (proposal-interface-names v2).** The radio is named `RNode` however it is
+  plugged in (was `RNode USB`, `RNode Bluetooth`, `RNode Wi-Fi`), and TCP links `TCP`, `TCP 2`…
+  (were `TCP host:port`, which made the grey line read the address twice). The grey line now reads
+  `RNodeInterface[RNode]` and `TCPInterface[TCP/host:4242]`, as on the R36MAX.
+- **"TCP", not "Internet (TCP)"**, on the Network tab and in a contact's long-press card: a TCP
+  link can run over a home network or a VPN as well as the internet.
+- **Notes about problems sit above the interface list**, one line each: the engine's note and any
+  link that couldn't start. A row itself says up or down and nothing more.
+- **Sizes as `rnstatus` writes them** (`10.88 KB`), sent first.
+- **The rows `rnstatus` hides are hidden by the same list** (per neighbour, per connected program).
+- **The radio's default frequency follows where the phone is.** On a first start FireFly reads the
+  country of the mobile network (else of the SIM), and failing that the time zone: 915 MHz in the
+  United States, Canada and Mexico, 868 MHz in Europe. Anything else decides nothing: the default
+  stays 915 MHz and the radio settings say to check the local rules. Never from the language.
+  Radio settings show how it was picked, with *North America: 915 MHz* and *Europe: 868 MHz* to
+  fill in the field; *Fill in the Stump defaults* uses the region's frequency. **A frequency
+  already in use is never changed**: updating keeps yours.
+- **No "Verify me" where there's nothing to verify.** Over LoRa, a Stump from 1.0.0-beta.71 takes
+  your signed messages as proof, and FireFly sends it no `/auth`. But the Stump's screen went by
+  the result of an `/auth`, never sent there, so it showed a *Verify me* button; pressed, it ran
+  the whole `/auth` over LoRa for nothing (in the field at 800 m: four messages, a long wait).
+  The screen and the Stumps list now say *verified* there. With Stump 1.0.0-beta.89, entering over
+  LoRa is also quicker on the Stump's side (its answer at once, one message instead of three).
+- **No "Verify me" for a Stump that is offline.** The button shows only where verifying can be
+  done now: a Stump answering on the Wi-Fi, or, over LoRa, one a message can be carried to and
+  that was heard in the last day. An old Stump that will never come back no longer offers it.
+- Tests: `engine-tests/run_interface_names.py` (new), `run_path_traffic.py`, `run_lora_auth.py`.
 
 ### 0.6.6-beta.88: interfaces the rnstatus way; how a person or a Stump is reached, in its long-press card
 - **No more "None" rows on the Network tab.** They were the neighbours the Local network link
