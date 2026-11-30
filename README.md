@@ -15,11 +15,23 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.6.8-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.6.9-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.6.9-beta.91: a Stump restarted while FireFly is open
+- **Over a Stump's Wi-Fi, lines stopped showing after the Stump restarted** (Nov 30, a Stump
+  flashed while FireFly ran: typed lines missing on Android, there on the Stump's page and a
+  handheld; /whoami and /names answered; Quit and reopen fixed it). A Stump numbers its
+  messages from 1 again when it restarts, and FireFly kept asking its poll for "everything
+  after N" with the N of before: nothing came back until the numbers caught up. Now the poll
+  starts again from 0 when the Stump asks for the greeting again, or when a line of ours isn't
+  handed back by two polls (a Stump without the greeting gives no other sign).
+- "Already shown" is the message itself (number, time, name, text), not its number alone, so
+  starting from 0 shows nothing twice, and a restarted Stump's low numbers aren't skipped.
+- Test: run_stump_restart (fails on 0.6.8).
 
 ### 0.6.8-beta.91: entering a Stump over LoRa is one packet
 

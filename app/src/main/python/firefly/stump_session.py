@@ -31,6 +31,8 @@ from . import stump
 MESH, WIFI = "mesh", "wifi"
 POLL_BASE_S, POLL_MAX_S, POLL_JITTER = 2.0, 30.0, 0.30
 MESH_LANDING_ROOM = "lora-mesh"     # was #lxmf before Stump 1.0.0-beta.4; learned from the node's → #room
+ECHO_AFTER_S = 4            # over Wi-Fi: how long a line of ours may take to come back in a poll
+ECHO_POLLS = 2              # ...and how many polls after that without it mean "the Stump restarted"
 HELLO_OK = ("/auth", "/nick", "/help", "/whoami")    # what a Stump takes before the greeting (beta.31)
 HELLO_WAIT_S = 25                   # how long a line waits for the greeting before it's "not sent"
 GREET_EVERY_S = 20                  # at most one greeting this often, if the Stump keeps asking
@@ -162,6 +164,7 @@ class WifiPipe:
         self.base = normalize_base(base)
         self.http = http
         self.since = 0
+        self.rewind = False                 # ask the next poll from 0 (the Stump's numbers started again)
         self.running = False
         self.outq = queue.Queue()
         self.session = None
@@ -352,7 +355,12 @@ class WifiPipe:
                     data = json.loads(body.decode("utf-8"))
                     ids = [m.get("id", 0) for m in (data.get("messages") or []) + (data.get("dms") or [])]
                     self.session.on_http_poll(data)
-                    if ids:
+                    if self.rewind:
+                        # The Stump restarted: its messages are numbered from 1 again, below
+                        # the number we were asking after (Nov 30: nothing showed until they
+                        # caught up). From 0; what we already have isn't shown twice.
+                        self.rewind, self.since = False, 0
+                    elif ids:
                         self.since = max(self.since, max(ids))
                     ok = True
                 elif status == 404:
@@ -448,7 +456,8 @@ class StumpSession:
         self.move_join_pending = False      # that move's own "✓ me" hasn't arrived yet
         self.join_target, self.join_at = None, 0.0
         self.rooms_asked_at = 0.0           # /rooms sent, its answer not in yet (for "refreshing…")
-        self.seen_remote = set()            # HTTP message ids already stored (dedupe)
+        self.seen_remote = set()            # HTTP messages already stored: (id, time, name, text), see _seen
+        self.echo_wait = None               # over Wi-Fi: our line the poll hasn't handed back yet
         if carry:                           # the same Stump at a new address: what we already have
             self.seen_remote |= set(carry.get("seen") or ())
             if hasattr(pipe, "since"):
@@ -559,6 +568,8 @@ class StumpSession:
             self.last_sent = {"kind": "command", "id": None, "text": text, "at": time.time()}
         else:
             self.last_sent = {"kind": "line", "id": None, "text": text, "at": time.time(), "room": self.room}
+        if self.pipe.kind == WIFI and not text.startswith(("/", "!")):
+            self.echo_wait = {"text": text, "at": time.time(), "polls": 0}
         msg_id = self.pipe.send(text)
         if self.pipe.kind == MESH and not text.startswith("/"):
             # Over LXMF your own room lines are never echoed back: draw it now,
@@ -1119,6 +1130,8 @@ class StumpSession:
         if data.get("hello") == "required":
             # Nothing to read until we've said who we are (no messages, people or rooms in this
             # answer): keep what we show, and greet. Not a sign of anything wrong.
+            if self.hello == "done":
+                self._poll_from_zero()      # it knew us and no longer does: it restarted
             self.hello_needed()
             return
         if data.get("hello") == "done":
@@ -1165,9 +1178,10 @@ class StumpSession:
         for m in data.get("messages") or []:
             if m.get("bot") and m.get("nick"):
                 self.bots.add(str(m["nick"]))       # a bot's lines (beta.36): not a DM contact
-            if m.get("id") in self.seen_remote:
+            if self._seen(m):
                 continue
-            self.seen_remote.add(m.get("id"))
+            if self.echo_wait and m.get("body") == self.echo_wait["text"] and m.get("nick") == self.nick:
+                self.echo_wait = None       # our line, handed back
             kind = m.get("kind", "msg")
             body = m.get("body", "")
             if kind == "system":
@@ -1183,9 +1197,8 @@ class StumpSession:
                                     nick=m.get("nick"), mine=(m.get("nick") == self.nick),
                                     remote_id=m.get("id"), ts=stump.stump_ts(m.get("ts")))
         for d in data.get("dms") or []:
-            if d.get("id") in self.seen_remote:
+            if self._seen(d):
                 continue
-            self.seen_remote.add(d.get("id"))
             audio = None
             voice = d.get("voice")
             if isinstance(voice, dict) and hasattr(self.pipe, "fetch_voice"):
@@ -1196,6 +1209,31 @@ class StumpSession:
                 # Without the frames it still shows as a voice note, marked as not playable.
                 audio = (int(voice.get("mode", 4)), frames) if frames else (int(voice.get("mode", 4)), None)
             self._incoming_dm(d.get("nick", "?"), d.get("body", ""), ts=stump.stump_ts(d.get("ts")), audio=audio)
+
+        w = self.echo_wait
+        if w and time.time() - w["at"] > ECHO_AFTER_S:
+            # A line of ours the Stump took, and its polls don't hand it back: we're asking
+            # after a number from before it restarted (a Stump without the greeting gives no
+            # other sign). Once per line.
+            w["polls"] += 1
+            if w["polls"] >= ECHO_POLLS:
+                self.echo_wait = None
+                self._poll_from_zero()
+
+    def _seen(self, m):
+        """Was this poll message stored already? By what it is (number, time, name, text), not
+        its number alone: a restarted Stump uses the same numbers again for other messages."""
+        k = (m.get("id"), m.get("ts"), m.get("nick"), m.get("body"))
+        if k in self.seen_remote:
+            return True
+        self.seen_remote.add(k)
+        return False
+
+    def _poll_from_zero(self):
+        if hasattr(self.pipe, "rewind"):
+            self.pipe.rewind = True
+            if hasattr(self.pipe, "poke"):
+                self.pipe.poke()
 
     @_while_open
     def on_http_replies(self, replies, room, sent=None, hello=None):
@@ -1240,6 +1278,7 @@ class StumpSession:
             self._verify_set("failed", text)
             return
         if unsent and sent and not sent.startswith(("/", "!")):
+            self.echo_wait = None           # it never went out: nothing to wait for
             line_id = self.store.add_line(self.key, self.room, "msg", sent, nick=self.my_nick(), mine=True)
             self.store.set_line_state(line_id, "error")
             return
@@ -1421,6 +1460,8 @@ class StumpSession:
 
     def _refused(self, sent, text):
         """The node refused this exact line with ⧗: it wasn't sent."""
+        if self.echo_wait and self.echo_wait["text"] == sent:
+            self.echo_wait = None
         if sent.lower().startswith(DM_COMMANDS):
             parts = sent.split(" ", 2)
             nick = parts[1].lstrip("~") if len(parts) > 1 else ""
