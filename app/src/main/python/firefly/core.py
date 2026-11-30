@@ -947,6 +947,26 @@ class Core:
                          daemon=True).start()
         return msg_id
 
+    def here(self, peer_hex):
+        """"I'm here" to a Stump over LoRa (Stump 1.0.0-beta.91): a message with no text. The
+        Stump puts us in its room and answers nothing, so entering is one packet and its proof.
+        Kept nowhere: it isn't a line of ours. (An older Stump answers it once with its landing
+        line and greeting.)"""
+        if peer_hex in self.blocked:
+            return
+
+        def work():
+            try:
+                ident = self._recall(bytes.fromhex(peer_hex))
+                if ident is None:
+                    return
+                dest = RNS.Destination(ident, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
+                self.router.handle_outbound(LXMessage(dest, self.local, "", desired_method=LXMessage.OPPORTUNISTIC))
+            except Exception as e:
+                RNS.log(f"\"I'm here\" to {peer_hex[:8]} not sent: {e}", RNS.LOG_DEBUG)
+
+        threading.Thread(target=work, daemon=True, name="stump-here").start()
+
     def _recall(self, dest_hash, wait=PATH_WAIT_S):
         ident = RNS.Identity.recall(dest_hash)
         if ident is None:

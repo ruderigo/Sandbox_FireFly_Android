@@ -15,11 +15,30 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.6.7-beta.88** (sandbox, for Stump 1.0.0-beta.88; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.6.8-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.6.8-beta.91: entering a Stump over LoRa is one packet
+
+From a field test (29 Nov): close to a minute to enter LaBuche from 800 m, while a direct message
+at the same distance was quick. Entering was doing too much.
+
+- **"I'm here" is a message with no text.** Entering a Stump over LoRa after 4 quiet minutes sent
+  `/names`: a message, its proof, the Stump's answer and its proof, and the room showed "checking"
+  until that answer, up to 30 seconds. Now it's one packet, the Stump answers nothing (from Stump
+  1.0.0-beta.91), and the room shows at once.
+- **The list of who's there is asked by hand over LoRa** (the refresh button). FireFly no longer
+  asks `/names` by itself there, on entering or on changing rooms. Over Wi-Fi nothing changes.
+- **Which room:** `#lora-mesh`. A Stump says `→ #room` only when it has you somewhere else, and
+  FireFly follows that as before. After an hour's quiet, or when the Stump restarted, FireFly
+  shows `#lora-mesh` again, as the Stump has it.
+- With a Stump before beta.91 it works the same; that Stump answers "I'm here" once with its
+  landing line and greeting.
+- Tests: `run_lora_here.py`, `run_room_check.py`; `run_real_lora_proof.py` against the real
+  Stump code (entering, `/names` by hand, back after the Stump's timeout).
 
 ### 0.6.7-beta.88: the same interface names as every FireFly and Stump; the radio's default frequency from the region
 
