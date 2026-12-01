@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import io.github.ruderigo.firefly.net.Updater
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -343,11 +344,10 @@ internal fun Labeled(label: String, modifier: Modifier = Modifier, content: @Com
 @Composable
 private fun UpdateRow() {
     val ctx = LocalContext.current
-    val U = io.github.ruderigo.firefly.net.Updater
-    val state by U.state.collectAsState()
-    val found by U.available.collectAsState()
-    var betas by remember { mutableStateOf(U.betas(ctx)) }
-    val busy = state is U.State.Checking || state is U.State.Downloading
+    val state by Updater.state.collectAsState()
+    val found by Updater.available.collectAsState()
+    var betas by remember { mutableStateOf(Updater.betas(ctx)) }
+    val busy = state is Updater.State.Checking || state is Updater.State.Downloading
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         val r = found
         if (r != null) {
@@ -358,26 +358,26 @@ private fun UpdateRow() {
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             when (val st = state) {
-                is U.State.Ready -> Button(stringResource(R.string.update_install)) { U.install(ctx, st.file) }
-                is U.State.Downloading -> Button(
+                is Updater.State.Ready -> Button(stringResource(R.string.update_install)) { Updater.install(ctx, st.file) }
+                is Updater.State.Downloading -> Button(
                     if (st.total > 0) "${100 * st.done / st.total} %" else android.text.format.Formatter.formatShortFileSize(ctx, st.done),
                     enabled = false) {}
-                else -> if (r != null) Button(stringResource(R.string.update_now)) { U.download(ctx) }
+                else -> if (r != null) Button(stringResource(R.string.update_now)) { Updater.download(ctx) }
             }
-            if (r != null || state is U.State.Ready) Spacer(Modifier.width(8.dp))
-            Button(stringResource(if (state is U.State.Checking) R.string.update_checking else R.string.update_check),
-                primary = r == null && state !is U.State.Ready, enabled = !busy) { U.check(ctx) }
+            if (r != null || state is Updater.State.Ready) Spacer(Modifier.width(8.dp))
+            Button(stringResource(if (state is Updater.State.Checking) R.string.update_checking else R.string.update_check),
+                primary = r == null && state !is Updater.State.Ready, enabled = !busy) { Updater.check(ctx) }
         }
         val note = when (val st = state) {
-            is U.State.UpToDate -> stringResource(R.string.update_none)
-            is U.State.Ready -> stringResource(R.string.update_ready)
-            is U.State.Failed -> stringResource(when (st.why) {
+            is Updater.State.UpToDate -> stringResource(R.string.update_none)
+            is Updater.State.Ready -> stringResource(R.string.update_ready)
+            is Updater.State.Failed -> stringResource(when (st.why) {
                 "limit" -> R.string.update_limit; "sum" -> R.string.update_bad_file; else -> R.string.update_offline })
             else -> null
         }
         if (note != null) Text(note, modifier = Modifier.padding(top = 6.dp),
-            style = MaterialTheme.typography.bodySmall.copy(color = if (state is U.State.Failed) Amber.Error else Amber.Muted))
-        Toggle(stringResource(R.string.update_betas), betas) { betas = it; U.setBetas(ctx, it) }
+            style = MaterialTheme.typography.bodySmall.copy(color = if (state is Updater.State.Failed) Amber.Error else Amber.Muted))
+        Toggle(stringResource(R.string.update_betas), betas) { betas = it; Updater.setBetas(ctx, it) }
         Text(stringResource(R.string.update_betas_help), style = MaterialTheme.typography.bodySmall)
     }
 }
