@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -174,6 +175,7 @@ fun Home(tab: Int, setTab: (Int) -> Unit, go: (Route) -> Unit) {
     val status by Engine.status.collectAsState()
     LaunchedEffect(Unit) { while (true) { Engine.refreshStatus(); kotlinx.coroutines.delay(2000) } }
     val tabs = listOf(R.string.tab_chats, R.string.tab_stumps, R.string.tab_network, R.string.tab_settings)
+    val updateWaiting by io.github.ruderigo.firefly.net.Updater.available.collectAsState()
     Column(Modifier.fillMaxSize()) {
         TopBar("firefly", status.optString("display_name")) {
             RadioIndicator(status) { setTab(2) }
@@ -193,8 +195,15 @@ fun Home(tab: Int, setTab: (Int) -> Unit, go: (Route) -> Unit) {
                     val active = i == tab
                     Column(Modifier.weight(1f).clickable { setTab(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) Amber.Ember else Amber.Sidebar))
-                        Text(stringResource(res), modifier = Modifier.padding(vertical = 14.dp),
-                            style = MaterialTheme.typography.labelLarge.copy(color = if (active) Amber.Ember else Amber.Muted))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(res), modifier = Modifier.padding(vertical = 14.dp),
+                                style = MaterialTheme.typography.labelLarge.copy(color = if (active) Amber.Ember else Amber.Muted))
+                            // A newer FireFly found by Check for updates: a dot on Settings until it's installed.
+                            if (res == R.string.tab_settings && updateWaiting != null) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Amber.Ember))
+                            }
+                        }
                     }
                 }
             }

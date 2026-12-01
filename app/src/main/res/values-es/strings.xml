@@ -288,6 +288,17 @@
     <string name="board_storage">El nodo no pudo guardar el anuncio (puede que su tarjeta esté llena).</string>
     <string name="files_uploaded_balance">%1$s está en la estantería. Tu saldo: %2$d</string>
     <string name="files_slot_delivered">%1$s se entregó en el espacio reservado para ti.</string>
+    <!-- Settings > Check for updates (from GitHub) -->
+    <string name="update_check">Buscar actualizaciones</string>
+    <string name="update_checking">Buscando…</string>
+    <string name="update_none">FireFly está al día.</string>
+    <string name="update_found">FireFly %1$s está disponible</string>
+    <string name="update_now">Actualizar</string>
+    <string name="update_offline">No se puede llegar a GitHub. Hace falta Internet (no solo el Wi-Fi de un Tronco).</string>
+    <string name="update_limit">Se ha consultado GitHub demasiadas veces desde esta red. Inténtalo más tarde.</string>
+    <string name="update_bad_file">La descarga no coincide con la versión publicada. Inténtalo de nuevo.</string>
+    <string name="update_betas">Versiones beta</string>
+    <string name="update_betas_help">Activado: la última versión de prueba. Desactivado: solo versiones estables. FireFly solo consulta GitHub cuando lo pides.</string>
     <string name="update_on_node">FireFly %1$s está en este Tronco</string>
     <string name="update_get">Descargar</string>
     <string name="update_install">Instalar</string>

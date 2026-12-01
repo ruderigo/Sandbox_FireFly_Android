@@ -15,11 +15,25 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.6.9-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.0-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.7.0-beta.91: Check for updates, in the app
+- **Settings > About > Check for updates.** Asks GitHub for FireFly's newest release, only
+  when tapped (nothing runs by itself). A newer one shows its version and release notes;
+  **Update** downloads the APK (with its progress), **Install** hands it to Android's
+  installer. Identity, chats and Stumps stay. Android asks once to let FireFly install apps.
+- **Two channels**, the "Beta builds" switch: stable releases (this app's public repository)
+  or the sandbox's pre-releases. Until chosen: beta on a beta build, stable on a stable one.
+- **A dot on the Settings tab** while an update found by a check is waiting; it goes once the
+  app is that version.
+- The APK is checked against the SHA-256 GitHub lists for it, and Android refuses one not
+  signed with this app's key (so a debug build can't update to a release).
+- It needs internet: on a Stump's Wi-Fi alone it says GitHub can't be reached.
+- Tests: VersionsTest (what's newer; which release of a list is offered).
 
 ### 0.6.9-beta.91: a Stump restarted while FireFly is open
 - **Over a Stump's Wi-Fi, lines stopped showing after the Stump restarted** (Nov 30, a Stump

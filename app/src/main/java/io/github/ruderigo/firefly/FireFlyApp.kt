@@ -12,6 +12,7 @@ class FireFlyApp : Application() {
             NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_MESSAGES, getString(R.string.channel_messages),
             NotificationManager.IMPORTANCE_HIGH))
+        io.github.ruderigo.firefly.net.Updater.load(this)      // an update found earlier (no request made)
     }
 
     companion object {

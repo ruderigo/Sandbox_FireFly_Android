@@ -244,6 +244,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                 Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 KeyValue(stringResource(R.string.version), versionLabel(ctx))
+                UpdateRow()
                 Button(stringResource(R.string.quit), primary = false, modifier = Modifier.padding(top = 10.dp)) { EngineService.quit(ctx) }
             }
             Spacer(Modifier.height(72.dp))         // room for the banner over the last section
@@ -330,5 +331,53 @@ internal fun Labeled(label: String, modifier: Modifier = Modifier, content: @Com
     Column(modifier.padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 4.dp))
         content()
+    }
+}
+
+/**
+ * Check for updates (Nov 30): asks GitHub for FireFly's newest release when tapped, never by
+ * itself. A newer one: its version and notes, Update (the download, with its progress), then
+ * Install (Android's installer; identity, chats and Stumps stay). Beta builds: the sandbox's
+ * pre-releases instead of the stable releases.
+ */
+@Composable
+private fun UpdateRow() {
+    val ctx = LocalContext.current
+    val U = io.github.ruderigo.firefly.net.Updater
+    val state by U.state.collectAsState()
+    val found by U.available.collectAsState()
+    var betas by remember { mutableStateOf(U.betas(ctx)) }
+    val busy = state is U.State.Checking || state is U.State.Downloading
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        val r = found
+        if (r != null) {
+            Text(stringResource(R.string.update_found, r.version),
+                style = MaterialTheme.typography.labelLarge.copy(color = Amber.Ember), modifier = Modifier.padding(top = 4.dp))
+            if (r.notes.isNotBlank()) Text(r.notes, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp), maxLines = 12, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (val st = state) {
+                is U.State.Ready -> Button(stringResource(R.string.update_install)) { U.install(ctx, st.file) }
+                is U.State.Downloading -> Button(
+                    if (st.total > 0) "${100 * st.done / st.total} %" else android.text.format.Formatter.formatShortFileSize(ctx, st.done),
+                    enabled = false) {}
+                else -> if (r != null) Button(stringResource(R.string.update_now)) { U.download(ctx) }
+            }
+            if (r != null || state is U.State.Ready) Spacer(Modifier.width(8.dp))
+            Button(stringResource(if (state is U.State.Checking) R.string.update_checking else R.string.update_check),
+                primary = r == null && state !is U.State.Ready, enabled = !busy) { U.check(ctx) }
+        }
+        val note = when (val st = state) {
+            is U.State.UpToDate -> stringResource(R.string.update_none)
+            is U.State.Ready -> stringResource(R.string.update_ready)
+            is U.State.Failed -> stringResource(when (st.why) {
+                "limit" -> R.string.update_limit; "sum" -> R.string.update_bad_file; else -> R.string.update_offline })
+            else -> null
+        }
+        if (note != null) Text(note, modifier = Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.bodySmall.copy(color = if (state is U.State.Failed) Amber.Error else Amber.Muted))
+        Toggle(stringResource(R.string.update_betas), betas) { betas = it; U.setBetas(ctx, it) }
+        Text(stringResource(R.string.update_betas_help), style = MaterialTheme.typography.bodySmall)
     }
 }

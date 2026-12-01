@@ -288,6 +288,17 @@
     <string name="board_storage">The node couldn\'t save the post (its card may be full).</string>
     <string name="files_uploaded_balance">%1$s is on the shelf. Your balance: %2$d</string>
     <string name="files_slot_delivered">%1$s was delivered to the slot set aside for you.</string>
+    <!-- Settings > Check for updates (from GitHub) -->
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_none">You\'re up to date.</string>
+    <string name="update_found">FireFly %1$s is available</string>
+    <string name="update_now">Update</string>
+    <string name="update_offline">Can\'t reach GitHub. This needs internet (not a Stump\'s Wi-Fi alone).</string>
+    <string name="update_limit">GitHub was asked too often from this network. Try again in a while.</string>
+    <string name="update_bad_file">The download didn\'t match the release. Try again.</string>
+    <string name="update_betas">Beta builds</string>
+    <string name="update_betas_help">On: the newest test build. Off: stable releases only. FireFly asks GitHub only when you tap Check for updates.</string>
     <string name="update_on_node">FireFly %1$s is on this Stump</string>
     <string name="update_get">Get it</string>
     <string name="update_install">Install</string>

@@ -288,6 +288,17 @@
     <string name="board_storage">Le nœud n\'a pas pu enregistrer l\'annonce (sa carte est peut-être pleine).</string>
     <string name="files_uploaded_balance">%1$s est sur l\'étagère. Votre solde : %2$d</string>
     <string name="files_slot_delivered">%1$s a été déposé dans l\'emplacement qui vous était réservé.</string>
+    <!-- Settings > Check for updates (from GitHub) -->
+    <string name="update_check">Chercher une mise à jour</string>
+    <string name="update_checking">Recherche…</string>
+    <string name="update_none">FireFly est à jour.</string>
+    <string name="update_found">FireFly %1$s est disponible</string>
+    <string name="update_now">Mettre à jour</string>
+    <string name="update_offline">GitHub est injoignable. Il faut Internet (pas seulement le Wi-Fi d\'une Bûche).</string>
+    <string name="update_limit">GitHub a été trop sollicité depuis ce réseau. Réessayez plus tard.</string>
+    <string name="update_bad_file">Le téléchargement ne correspond pas à la version publiée. Réessayez.</string>
+    <string name="update_betas">Versions bêta</string>
+    <string name="update_betas_help">Activé : la dernière version d\'essai. Désactivé : les versions stables seulement. FireFly n\'interroge GitHub que lorsque vous le demandez.</string>
     <string name="update_on_node">FireFly %1$s est sur cette Bûche</string>
     <string name="update_get">Le récupérer</string>
     <string name="update_install">Installer</string>
