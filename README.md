@@ -15,11 +15,20 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.0-beta.91** (sandbox, for Stump 1.0.0-beta.91; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.1-beta.96** (sandbox, for Stump 1.0.0.b.96; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.7.1-beta.96: the Stump's new release names
+
+From 1.0.0.b.96 a Stump's release reads `1.0.0.b.96` (it was `1.0.0-beta.95`). FireFly reads
+both. Before this version it read only the old shape: with a 1.0.0.b.96 Stump it couldn't tell
+the Stump takes its signed messages over LoRa, and showed "Verify me" again.
+
+- `stump.release_beta` reads `-beta.N` and `.b.N`. Its test: `run_lora_auth.py`.
+- FireFly's own version names don't change.
 
 ### 0.7.0-beta.91: Check for updates, in the app
 - **Settings > About > Check for updates.** Asks GitHub for FireFly's newest release, only

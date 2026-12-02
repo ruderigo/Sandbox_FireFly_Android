@@ -226,9 +226,9 @@ def canonical_room(room):
 
 
 def release_beta(release):
-    """1.0.0-beta.71 -> 71; a release without "-beta" (1.0.0) -> a number above every beta;
-    unknown or unreadable -> None."""
-    m = re.fullmatch(r"\s*(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?\s*", str(release or ""))
+    """1.0.0.b.96 (Stump from 1.0.0.b.96) or 1.0.0-beta.71 (before) -> its beta number; a
+    release without one (1.0.0) -> a number above every beta; unknown or unreadable -> None."""
+    m = re.fullmatch(r"\s*(\d+)\.(\d+)\.(\d+)(?:(?:-beta|\.b)\.(\d+))?\s*", str(release or ""))
     if not m:
         return None
     if m.group(4) is not None:

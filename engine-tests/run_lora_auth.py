@@ -24,6 +24,9 @@ check("release_beta: 1.0.0-beta.71 -> 71, a release above every beta, junk -> No
       stump.release_beta("1.0.0-beta.71") == 71 and stump.release_beta("1.0.0") > 1000
       and stump.release_beta("1.0.0-beta.9") == 9 and stump.release_beta(None) is None
       and stump.release_beta("soon") is None)
+check("release_beta: the Stump's new shape (1.0.0.b.96, Dec 2) too; another letter isn't a release",
+      stump.release_beta("1.0.0.b.96") == 96 and stump.release_beta("1.0.0.b.71") == 71
+      and stump.release_beta("1.0.0.c.96") is None and stump.release_beta("1.0.0.b.") is None)
 
 class L:
     def onEvent(self, s): pass
