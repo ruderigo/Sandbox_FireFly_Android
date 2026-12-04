@@ -15,13 +15,13 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.2-beta.96** (sandbox, for Stump 1.0.0.b.96; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.2-beta.97** (sandbox, for Stump 1.0.0.b.97; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.7.2-beta.96: back from a Stump DM returns to the DM list
+### 0.7.2-beta.97: back from a Stump DM returns to the DM list
 
 Over a Stump, opening a private message and pressing back landed on the room (RRC) instead of
 the DM list it was opened from. A DM is a screen of its own, so the node underneath left
