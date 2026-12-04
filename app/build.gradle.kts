@@ -30,7 +30,7 @@ android {
     minSdk = 26
     targetSdk = 36
     versionCode = 96
-    versionName = "0.7.1-beta.96"
+    versionName = "0.7.2-beta.96"
     ndk { abiFilters += abis }
   }
 

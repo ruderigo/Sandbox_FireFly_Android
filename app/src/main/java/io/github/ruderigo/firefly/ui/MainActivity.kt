@@ -120,7 +120,7 @@ fun App() {
         // Back from the conversation leads to its list: Chats for LXMF, the node for a Stump DM.
         stack.clear()
         when (r) {
-            is Route.Dm -> { stack.add(Route.Home(1)); stack.add(Route.Node(r.key)) }
+            is Route.Dm -> { stack.add(Route.Home(1)); stack.add(Route.Node(r.key)); StumpNav.markReturn(r.key, "dm") }
             else -> stack.add(Route.Home(0))
         }
         stack.add(r)

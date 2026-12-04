@@ -138,11 +138,28 @@ fun StumpsScreen(go: (Route) -> Unit) {
 }
 
 
+/**
+ * Which tab a NodeScreen shows when it is built again after the user came back from a DM
+ * (Dec 4): the DM list it was opened from, not the room. A DM is a screen of its own, so the
+ * node underneath leaves composition and its tab would otherwise reset to "room". Set when a
+ * DM is opened, read and cleared when the node reappears; a node entered afresh starts at the
+ * room.
+ */
+object StumpNav {
+    private val returnTab = mutableMapOf<String, String>()
+    fun markReturn(nodeKey: String, tab: String) { returnTab[nodeKey] = tab }
+    fun takeReturn(nodeKey: String): String = returnTab.remove(nodeKey) ?: "room"
+}
+
 @Composable
 fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
     // A Wi-Fi Stump the router moved is found again by its identity: the screen follows it.
     var key by remember(openedAs) { mutableStateOf(openedAs) }
-    var tab by remember(openedAs) { mutableStateOf("room") }
+    // "room", unless we're coming back from a DM opened on the DM tab (StumpNav).
+    var tab by remember(openedAs) { mutableStateOf(StumpNav.takeReturn(openedAs)) }
+    // Opening a DM: remember to land back on the tab we left (the DM list), since the node is
+    // rebuilt on return.
+    val openDm: (String) -> Unit = { nick -> StumpNav.markReturn(openedAs, tab); go(Route.Dm(key, nick)) }
     val scope = rememberCoroutineScope()
     val onWifi = WifiHttp.local.collectAsState().value != null       // the phone is on a Wi-Fi
     val view = engineData(JSONObject(), key, onWifi) { Engine.obj("stump_view", key, null, onWifi) }
@@ -401,7 +418,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize()) {
                 when (shown) {
-                    "dm" -> PrivatePane(key, view, threads, mesh, go)
+                    "dm" -> PrivatePane(key, view, threads, mesh, openDm)
                     "board" -> if (webKey == null && loraKey != null) LoraBoardPane(loraKey, loraBoard)
                                else BoardPane(webKey ?: key, board) { board = it }
                     "files" -> FilesPane(webKey ?: key, shelf) { shelf = it }
@@ -536,7 +553,8 @@ private fun RoomLine(l: JSONObject) {
 }
 
 @Composable
-private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List<JSONObject>, mesh: Boolean, go: (Route) -> Unit) {
+private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List<JSONObject>, mesh: Boolean,
+                                    openDm: (String) -> Unit) {
     val talking = threads.map { it.optString("nick") }.toSet()
     val me = view.optString("nick")
     val stumps = view.optJSONArray("stumps")?.strings()?.toSet() ?: emptySet()
@@ -562,7 +580,7 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
         if (threads.isEmpty()) item { Empty(stringResource(R.string.no_dms)) }
         items(threads, key = { "t" + it.optString("nick") }) { t ->
             // Tap: the conversation. Long press: delete it, or block them on this Stump.
-            Row(Modifier.fillMaxWidth().rowPress(onClick = { go(Route.Dm(key, t.optString("nick"))) },
+            Row(Modifier.fillMaxWidth().rowPress(onClick = { openDm(t.optString("nick")) },
                 onLongClick = { choosing = t.optString("nick") }), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(t.optString("nick"), style = MaterialTheme.typography.titleMedium.copy(color = Amber.DmNick))
@@ -582,7 +600,7 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
             }
         }
         items(others, key = { "u$it" }) { nick ->
-            Row(Modifier.fillMaxWidth().rowClick { go(Route.Dm(key, nick)) }) {
+            Row(Modifier.fillMaxWidth().rowClick { openDm(nick) }) {
                 Text((if (nick in stumps) "🪵 " else "") + nick, style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f))
                 if (nick in stumps) Text("stump", style = MaterialTheme.typography.labelSmall)
@@ -592,7 +610,7 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Field(to, { to = it }, Modifier.weight(1f), hint = stringResource(R.string.nick_hint), mono = true)
                 Spacer(Modifier.width(8.dp))
-                Button(stringResource(R.string.open_chat), enabled = to.isNotBlank()) { go(Route.Dm(key, to.trim().removePrefix("~"))) }
+                Button(stringResource(R.string.open_chat), enabled = to.isNotBlank()) { openDm(to.trim().removePrefix("~")) }
             }
         }
         if (blocked.isNotEmpty()) {
