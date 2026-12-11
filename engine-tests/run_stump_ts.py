@@ -29,6 +29,17 @@ check("...early 2000 too", stump.stump_ts(early_2000) is None)
 check("...nothing or junk too", stump.stump_ts(None) is None and stump.stump_ts("soon") is None)
 check("...a real time is kept", stump.stump_ts(now - 3600) == now - 3600)
 
+# msg_time: from beta.109 the Stump sends "age" (seconds since the line reached it, on its
+# steady clock) and its own "ts" doesn't matter — the reader shows time on its own clock.
+check("msg_time: age wins — now minus age, on our clock", stump.msg_time({"age": 120, "ts": 0}, now=now) == now - 120)
+check("...age wins even over a plausible but drifted ts (the drift the Stump warns about)",
+      stump.msg_time({"age": 60, "ts": now + 420}, now=now) == now - 60)
+check("...age 0 is 'just now', not falsy", stump.msg_time({"age": 0, "ts": in_1996}, now=now) == now)
+check("...no age: fall back to the Stump's ts", stump.msg_time({"ts": now - 300}, now=now) == now - 300)
+check("...no age and a pre-2020 ts: time unknown", stump.msg_time({"ts": in_1996}, now=now) is None)
+check("...a bad age falls back to ts", stump.msg_time({"age": -5, "ts": now - 10}, now=now) == now - 10
+      and stump.msg_time({"age": True, "ts": now - 10}, now=now) == now - 10)
+
 class L:
     def onEvent(self, s): pass
 home = tempfile.mkdtemp(prefix="ff-stumpts-")
@@ -55,6 +66,17 @@ check("a DM with the 1996 time: filed when it arrived (today, not 1996)",
 check("...a DM the Stump held with a real time keeps it", abs(got.get("held for you", 0) - (now - 7200)) < 1, got)
 line = c.store.db.execute("SELECT ts FROM stump_lines WHERE node=? AND body='from a board'", (K,)).fetchone()
 check("a room line with an early-2000 time: filed when it arrived", line and abs(line[0] - time.time()) < 60, line)
+
+# A beta.109+ poll: each line carries "age". A room line heard 15 min ago and a DM held 2 h,
+# both with the Stump's own ts set to a wrong (drifted) time — shown from age, on our clock.
+sess.on_http_poll({"room": "lora-mesh", "users": [], "dms": [
+                       {"id": 201, "nick": "maya", "body": "held two hours", "age": 7200, "ts": now + 300}],
+                   "messages": [{"id": 2, "nick": "maya", "body": "fresh line", "age": 900, "ts": now + 300, "kind": "msg"}]})
+dm_ts = {b: t for b, t in c.store.db.execute("SELECT body, ts FROM stump_dms WHERE node=?", (K,)).fetchall()}
+check("a DM with age: shown two hours ago on our clock, not the Stump's drifted ts",
+      abs(dm_ts.get("held two hours", 0) - (time.time() - 7200)) < 60, dm_ts)
+fresh = c.store.db.execute("SELECT ts FROM stump_lines WHERE node=? AND body='fresh line'", (K,)).fetchone()
+check("a room line with age: shown 15 min ago on our clock", fresh and abs(fresh[0] - (time.time() - 900)) < 60, fresh)
 
 # Already stored by an earlier build: put back in the order they arrived
 db = os.path.join(tempfile.mkdtemp(prefix="ff-stumpts-db-"), "f.db")

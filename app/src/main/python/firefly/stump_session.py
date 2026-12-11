@@ -1189,13 +1189,13 @@ class StumpSession:
                 if p["kind"] == "rename" and p["old"].lstrip("~") == self.nick:
                     self.nick = p["new"].lstrip("~")
                     self._save(nick=self.nick)
-                self.store.add_line(self.key, self.room, "system", body, remote_id=m.get("id"), ts=stump.stump_ts(m.get("ts")))
+                self.store.add_line(self.key, self.room, "system", body, remote_id=m.get("id"), ts=stump.msg_time(m))
             elif kind == "dm":
-                self._incoming_dm(m.get("nick", "?"), body, ts=stump.stump_ts(m.get("ts")))
+                self._incoming_dm(m.get("nick", "?"), body, ts=stump.msg_time(m))
             else:
                 self.store.add_line(self.key, self.room, "action" if kind == "action" else "msg", body,
                                     nick=m.get("nick"), mine=(m.get("nick") == self.nick),
-                                    remote_id=m.get("id"), ts=stump.stump_ts(m.get("ts")))
+                                    remote_id=m.get("id"), ts=stump.msg_time(m))
         for d in data.get("dms") or []:
             if self._seen(d):
                 continue
@@ -1208,7 +1208,7 @@ class StumpSession:
                     frames = None
                 # Without the frames it still shows as a voice note, marked as not playable.
                 audio = (int(voice.get("mode", 4)), frames) if frames else (int(voice.get("mode", 4)), None)
-            self._incoming_dm(d.get("nick", "?"), d.get("body", ""), ts=stump.stump_ts(d.get("ts")), audio=audio)
+            self._incoming_dm(d.get("nick", "?"), d.get("body", ""), ts=stump.msg_time(d), audio=audio)
 
         w = self.echo_wait
         if w and time.time() - w["at"] > ECHO_AFTER_S:

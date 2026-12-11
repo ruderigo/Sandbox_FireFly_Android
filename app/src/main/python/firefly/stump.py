@@ -92,6 +92,19 @@ def stump_ts(ts):
     return t if t >= STUMP_TS_KNOWN_SINCE else None
 
 
+def msg_time(m, now=None):
+    """When to show a Stump message, on our own clock. From Stump 1.0.0-beta.109 the Stump's
+    own clock "doesn't matter": it is "~" (unknown) until an admin sets it by hand and can
+    drift or sit as an estimate meanwhile, so the Stump sends each line's "age" — seconds since
+    it reached the Stump, on its steady (monotonic) clock — for the reader to place on its own
+    clock. We prefer "age" (now - age); without it (older Stumps) we fall back to the Stump's
+    "ts", None when that is before 2020 ("time unknown", filed by arrival)."""
+    age = m.get("age")
+    if isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
+        return (time.time() if now is None else now) - float(age)
+    return stump_ts(m.get("ts"))
+
+
 REAL_CLOCK_SINCE = 1704067200      # 2024-01-01: an announce made later says its sender knows the time
 
 

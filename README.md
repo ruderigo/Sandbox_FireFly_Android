@@ -15,11 +15,23 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.3-beta.97** (sandbox, for Stump 1.0.0.b.97; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.4-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.7.4-beta.110: Stump message times on your own clock
+
+The Stump's clock no longer decides when a message is shown. From Stump 1.0.0-beta.109 a
+Stump's own clock "doesn't matter": it reads `~` (unknown) until an admin sets it by hand, and
+can sit as a drifted estimate meanwhile, so the Stump now sends each line's **`age`** — seconds
+since it reached the Stump, on its steady clock — for the reader to place on its own clock.
+FireFly now shows room lines and DMs over Wi-Fi from `age` (now − age, on the phone's clock)
+instead of the Stump's `ts`, so a Stump whose clock is an estimate no longer shows a wrong
+exact time. Older Stumps with no `age` still fall back to `ts`, and a pre-2020 `ts` is still
+"time unknown" (filed by arrival). Over LoRa, lines were already filed by arrival. Test:
+run_stump_ts extended.
 
 ### 0.7.3-beta.97: back from a Stump DM returns to the DM list
 
