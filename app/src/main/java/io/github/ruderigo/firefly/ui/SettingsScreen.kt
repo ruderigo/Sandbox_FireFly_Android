@@ -104,15 +104,23 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             var name by remember(s) { mutableStateOf(savedName) }
             // Profile (Nov 2026): your name and your identity together, and announcing yourself.
             Section(stringResource(R.string.profile)) {
-                Text(stringResource(R.string.your_name), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
+                val nameInfo = remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                    Text(stringResource(R.string.your_name), style = MaterialTheme.typography.titleSmall)
+                    InfoBadge(nameInfo)
+                }
                 Field(name, { name = it }, Modifier.fillMaxWidth())
-                Text(stringResource(R.string.your_name_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                InfoReveal(nameInfo.value, stringResource(R.string.your_name_help))
                 SaveRow(dirty = name.trim() != savedName, valid = name.isNotBlank(), problem = R.string.name_invalid,
                     onDiscard = { name = savedName }) {
                     commitSettings(JSONObject().put("display_name", name.trim()), ctx.getString(R.string.settings_saved_name))
                 }
-                Text(stringResource(R.string.identity), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
-                Text(stringResource(R.string.identity_help), style = MaterialTheme.typography.bodyMedium)
+                val idInfo = remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)) {
+                    Text(stringResource(R.string.identity), style = MaterialTheme.typography.titleSmall)
+                    InfoBadge(idInfo)
+                }
+                InfoReveal(idInfo.value, stringResource(R.string.identity_help))
                 // A problem the engine reports about you on the network (it was in Network's "You on the network").
                 status.optString("note").takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error), modifier = Modifier.padding(top = 6.dp))
@@ -126,10 +134,14 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                     Spacer(Modifier.width(8.dp))
                     Button(stringResource(R.string.restore_identity), primary = false) { import.launch(arrayOf("*/*")) }
                 }
-                Button(stringResource(R.string.announce_now), primary = false, modifier = Modifier.padding(top = 10.dp)) {
-                    Engine.fire("announce"); show(ctx.getString(R.string.announced))
+                val annInfo = remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    Button(stringResource(R.string.announce_now), primary = false) {
+                        Engine.fire("announce"); show(ctx.getString(R.string.announced))
+                    }
+                    InfoBadge(annInfo)
                 }
-                Text(stringResource(R.string.announce_now_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                InfoReveal(annInfo.value, stringResource(R.string.announce_now_help))
             }
 
             // ---------------------------------------------------------- LoRa radio (instant)
@@ -145,7 +157,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             // ---------------------------------------------------------- Stump route (instant)
             // Where a Stump sends your private messages while you're on its Wi-Fi too (its /hello
             // "prefer", Stump 1.0.0-beta.32): like the Stump's own USB / Bluetooth switch.
-            Section(stringResource(R.string.stump_route)) {
+            Section(stringResource(R.string.stump_route), stringResource(R.string.stump_route_help)) {
                 Row {
                     listOf("wifi" to R.string.stump_route_wifi, "lora" to R.string.stump_route_lora).forEach { (v, label) ->
                         Chip(stringResource(label), s.optString("stump_prefer", "wifi") == v) {
@@ -153,11 +165,10 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                         }
                     }
                 }
-                Text(stringResource(R.string.stump_route_help), style = MaterialTheme.typography.bodySmall)
             }
 
             // ---------------------------------------------------------- Voice note quality (instant)
-            Section(stringResource(R.string.voice_quality)) {
+            Section(stringResource(R.string.voice_quality), stringResource(R.string.voice_q_help)) {
                 val current = s.optInt("voice_mode", 0)
                 val choices = listOf(0 to stringResource(R.string.voice_auto), 3 to "700C", 4 to "1200", 7 to "1600",
                     8 to "2400", 9 to "3200", Opus.MODE_OGG to "Opus")
@@ -178,7 +189,6 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                         "%.1f".format(Codec2.fifteenSecondBytes(current) / 1000.0)),
                         style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
                 }
-                Text(stringResource(R.string.voice_q_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
 
             // ---------------------------------------------------------- Blocked people (actions)
@@ -186,7 +196,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                 value = Engine.arr("blocked").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
             }
             var blockAddr by remember { mutableStateOf("") }
-            Section(stringResource(R.string.blocked_people)) {
+            Section(stringResource(R.string.blocked_people), stringResource(R.string.blocked_help)) {
                 if (blockedPeople.isEmpty()) Text(stringResource(R.string.blocked_none), style = MaterialTheme.typography.bodySmall)
                 blockedPeople.forEach { b ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +220,6 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                         commit(ctx.getString(R.string.blocked_done), "block", clean); blockAddr = ""
                     }
                 }
-                Text(stringResource(R.string.blocked_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
 
             // ---------------------------------------------------------- Advanced
@@ -225,12 +234,9 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             fun lines(t: String) = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val tcpValid = lines(tcp).all { l -> l.substringAfterLast(':', "").toIntOrNull()?.let { it in 1..65535 } == true &&
                 l.substringBeforeLast(':').isNotBlank() }
-            Section(stringResource(R.string.other_links)) {
-                Text(stringResource(R.string.other_links_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
-                Labeled(stringResource(R.string.tcp_peers)) { Field(tcp, { tcp = it }, Modifier.fillMaxWidth(), hint = "host:4242", singleLine = false, mono = true) }
-                Text(stringResource(R.string.tcp_peers_help), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(bottom = 6.dp))
-                Labeled(stringResource(R.string.wifi_rnodes)) { Field(hosts, { hosts = it }, Modifier.fillMaxWidth(), hint = "10.0.0.50", singleLine = false, mono = true) }
-                Text(stringResource(R.string.wifi_rnodes_help), style = MaterialTheme.typography.labelSmall)
+            Section(stringResource(R.string.other_links), stringResource(R.string.other_links_help)) {
+                Labeled(stringResource(R.string.tcp_peers), info = stringResource(R.string.tcp_peers_help)) { Field(tcp, { tcp = it }, Modifier.fillMaxWidth(), hint = "host:4242", singleLine = false, mono = true) }
+                Labeled(stringResource(R.string.wifi_rnodes), info = stringResource(R.string.wifi_rnodes_help)) { Field(hosts, { hosts = it }, Modifier.fillMaxWidth(), hint = "10.0.0.50", singleLine = false, mono = true) }
                 SaveRow(dirty = lines(tcp) != lines(savedTcp) || lines(hosts) != lines(savedHosts),
                     valid = tcpValid, problem = R.string.tcp_invalid,
                     onDiscard = { tcp = savedTcp; hosts = savedHosts }) {
@@ -241,9 +247,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             }
 
 
-            Section(stringResource(R.string.about)) {
-                Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
+            Section(stringResource(R.string.about), stringResource(R.string.about_text)) {
                 KeyValue(stringResource(R.string.version), versionLabel(ctx))
                 UpdateRow()
                 Button(stringResource(R.string.quit), primary = false, modifier = Modifier.padding(top = 10.dp)) { EngineService.quit(ctx) }
@@ -309,13 +313,20 @@ internal fun OnAir(status: JSONObject) {
 }
 
 @Composable
-internal fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(Small).clickable { set(!on) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Box(Modifier.width(44.dp).height(24.dp).clip(Medium).background(if (on) Amber.Ember else Amber.Row)
-            .border(1.dp, Amber.Border, Medium).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-            Box(Modifier.size(18.dp).clip(Small).background(if (on) Amber.Background else Amber.Muted))
+internal fun Toggle(label: String, on: Boolean, info: String? = null, set: (Boolean) -> Unit) {
+    val open = remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clip(Small).clickable { set(!on) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Box(Modifier.width(44.dp).height(24.dp).clip(Medium).background(if (on) Amber.Ember else Amber.Row)
+                    .border(1.dp, Amber.Border, Medium).padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Box(Modifier.size(18.dp).clip(Small).background(if (on) Amber.Background else Amber.Muted))
+                }
+            }
+            if (info != null) InfoBadge(open)
         }
+        if (info != null) InfoReveal(open.value, info)
     }
 }
 
@@ -328,10 +339,15 @@ internal fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Labeled(label: String, modifier: Modifier = Modifier, info: String? = null, content: @Composable () -> Unit) {
+    val open = remember { mutableStateOf(false) }
     Column(modifier.padding(vertical = 4.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            if (info != null) InfoBadge(open)
+        }
         content()
+        if (info != null) InfoReveal(open.value, info)
     }
 }
 
@@ -377,7 +393,6 @@ private fun UpdateRow() {
         }
         if (note != null) Text(note, modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodySmall.copy(color = if (state is Updater.State.Failed) Amber.Error else Amber.Muted))
-        Toggle(stringResource(R.string.update_betas), betas) { betas = it; Updater.setBetas(ctx, it) }
-        Text(stringResource(R.string.update_betas_help), style = MaterialTheme.typography.bodySmall)
+        Toggle(stringResource(R.string.update_betas), betas, stringResource(R.string.update_betas_help)) { betas = it; Updater.setBetas(ctx, it) }
     }
 }

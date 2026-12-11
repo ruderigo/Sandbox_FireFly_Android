@@ -157,6 +157,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
     var key by remember(openedAs) { mutableStateOf(openedAs) }
     // "room", unless we're coming back from a DM opened on the DM tab (StumpNav).
     var tab by remember(openedAs) { mutableStateOf(StumpNav.takeReturn(openedAs)) }
+    var boardRefresh by remember(openedAs) { mutableStateOf(0) }     // the ⋯ Refresh pokes the billboard (Dec 11)
     // Opening a DM: remember to land back on the tab we left (the DM list), since the node is
     // rebuilt on return.
     val openDm: (String) -> Unit = { nick -> StumpNav.markReturn(openedAs, tab); go(Route.Dm(key, nick)) }
@@ -257,11 +258,21 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             val adminBase = webKey?.substringAfter("wifi:")
             val adminLabel = stringResource(if (adminBase != null) R.string.admin_menu else R.string.admin_wifi_only)
             val adminName = view.nameText().ifBlank { key.substringAfter(":") }
-            OverflowMenu(listOf(
-                adminLabel to { adminBase?.let { go(Route.Admin(it, adminName)) } },
-                stringResource(R.string.stump_hide) to { Engine.fire("stump_hide", key); back() },
-                stringResource(R.string.stump_remove) to { menuRemove = true }),
-                disabled = if (adminBase == null) setOf(adminLabel) else emptySet())
+            // The ⋯ menu (Dec 11): Refresh (on the billboard), Admin, Hide, Propagation (a jump
+            // to Network settings where this node is picked), Remove. The old propagation banner
+            // and the billboard's inline Refresh moved here to clear the top.
+            val propOffered = view.optJSONObject("propagation")?.optBoolean("enabled", false) == true
+            val refreshLabel = stringResource(R.string.web_refresh)
+            val propLabel = stringResource(R.string.node_propagation)
+            val hideLabel = stringResource(R.string.stump_hide)
+            val removeLabel = stringResource(R.string.stump_remove)
+            val menu = mutableListOf<Pair<String, () -> Unit>>()
+            if (tab == "board") menu.add(refreshLabel to { boardRefresh += 1 })
+            menu.add(adminLabel to { adminBase?.let { go(Route.Admin(it, adminName)) } })
+            menu.add(hideLabel to { Engine.fire("stump_hide", key); back() })
+            if (propOffered) menu.add(propLabel to { go(Route.Propagation) })
+            menu.add(removeLabel to { menuRemove = true })
+            OverflowMenu(menu, disabled = if (adminBase == null) setOf(adminLabel) else emptySet())
         }
         if (mesh && !view.optBoolean("reachable", true)) {
             val alt = view.optString("wifi_alt").takeIf { it.isNotBlank() && it != "null" }
@@ -294,15 +305,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
                 radio = Engine.obj("stump_radio", key)
             }
         }
-        view.optJSONObject("propagation")?.takeIf { it.optBoolean("enabled", false) }?.let { pn ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.node_keeps_messages), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                if (pn.optBoolean("selected")) Text(stringResource(R.string.prop_in_use), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
-                else Text(stringResource(R.string.node_pn_use), modifier = Modifier.clip(Small)
-                    .clickable { Engine.fire("use_propagation_node", pn.optString("hash")) }.padding(6.dp),
-                    style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
-            }
-        }
+        // The propagation node is chosen from the ⋯ menu now (→ Network settings), not a banner here.
         if (auth == "failed") Text(stringResource(R.string.verify_failed, view.optString("auth_detail")),
             style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         // The navigation: the room on the left half; private messages, billboard and files as
@@ -419,8 +422,8 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             Column(Modifier.fillMaxSize()) {
                 when (shown) {
                     "dm" -> PrivatePane(key, view, threads, mesh, openDm)
-                    "board" -> if (webKey == null && loraKey != null) LoraBoardPane(loraKey, loraBoard)
-                               else BoardPane(webKey ?: key, board) { board = it }
+                    "board" -> if (webKey == null && loraKey != null) LoraBoardPane(loraKey, loraBoard, boardRefresh)
+                               else BoardPane(webKey ?: key, board, boardRefresh) { board = it }
                     "files" -> FilesPane(webKey ?: key, shelf) { shelf = it }
                     else -> RoomPane(key, view, mesh, plugins)
                 }

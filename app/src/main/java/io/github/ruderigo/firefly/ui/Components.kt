@@ -3,6 +3,9 @@ package io.github.ruderigo.firefly.ui
 import io.github.ruderigo.firefly.net.WifiHttp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -179,11 +182,37 @@ fun stateGlyph(state: String): String = when (state) {
 }
 
 @Composable
-fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, info: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    // `info`, when given, is the section's explanation: it folds behind an ⓘ on the header and
+    // opens at the top of the panel (Dec 11), so the controls aren't pushed down by prose.
+    val open = remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
-        Column(Modifier.fillMaxWidth().clip(Large).background(Amber.Panel).border(1.dp, Amber.Border, Large).padding(12.dp),
-            content = content)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (info != null) InfoBadge(open)
+        }
+        Column(Modifier.fillMaxWidth().clip(Large).background(Amber.Panel).border(1.dp, Amber.Border, Large).padding(12.dp)) {
+            if (info != null) InfoReveal(open.value, info)
+            content()
+        }
+    }
+}
+
+/** A small ⓘ "more info" badge; a tap toggles [open] (Dec 11: Settings explanations fold
+ *  behind these so the editable controls stay together). */
+@Composable
+fun InfoBadge(open: MutableState<Boolean>) {
+    Text("ⓘ", style = MaterialTheme.typography.labelLarge.copy(color = Amber.Ember),
+        modifier = Modifier.padding(start = 6.dp).clip(Small).clickable { open.value = !open.value }
+            .padding(horizontal = 3.dp, vertical = 2.dp))
+}
+
+/** The explanation its [InfoBadge] reveals, in a quiet style, below the control. */
+@Composable
+fun InfoReveal(open: Boolean, text: String, modifier: Modifier = Modifier) {
+    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+        Text(text, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Dim),
+            modifier = modifier.padding(top = 6.dp, bottom = 2.dp))
     }
 }
 

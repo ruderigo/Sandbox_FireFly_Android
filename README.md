@@ -15,11 +15,27 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.4-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.5-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.7.5-beta.110: Billboard tidied, Settings explanations behind an ⓘ
+
+Two bits of decluttering, no behaviour lost — the explanations just fold away.
+
+- **A Stump's Billboard**: the "This node keeps messages…" propagation banner and the board's
+  intro line are gone from the top. The propagation node is now chosen from the room's ⋯ menu
+  (**Propagation**, which jumps to Network settings where you pick it), and the board's manual
+  **Refresh** moved into that ⋯ menu too. **Pull the board down to refresh**, the same gesture
+  as Chats and Stumps, with a cooldown so a repeated pull can't spam the air (it really is
+  airtime over LoRa). The status lights at the top already say what's connected, so there are
+  no notes.
+- **Settings**: every explanation (your name, identity, announce, Stump messages, voice
+  quality, blocked people, Other links and its fields, About, Beta builds) folds behind a small
+  **ⓘ** next to its control. A tap reveals it in place. The editable controls now sit together,
+  so more of Settings fits at once.
 
 ### 0.7.4-beta.110: Stump message times on your own clock
 

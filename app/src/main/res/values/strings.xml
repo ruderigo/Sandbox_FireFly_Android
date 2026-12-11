@@ -170,6 +170,7 @@
     <string name="admin_title">Admin · %1$s</string>
     <string name="admin_reload">Reload</string>
     <string name="admin_no_wifi">The admin page is on the Stump\'s Wi-Fi: join it to open it.</string>
+    <string name="node_propagation">Propagation</string>
     <string name="stump_hide">Hide</string>
     <string name="stump_hide_text">Off the list, history kept. It comes back if it messages you.</string>
     <string name="stump_nick">Stump nick</string>

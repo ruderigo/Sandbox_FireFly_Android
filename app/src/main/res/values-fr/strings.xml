@@ -170,6 +170,7 @@
     <string name="admin_title">Admin · %1$s</string>
     <string name="admin_reload">Recharger</string>
     <string name="admin_no_wifi">La page d\'admin est sur le Wi-Fi de la Bûche : rejoignez-le pour l\'ouvrir.</string>
+    <string name="node_propagation">Propagation</string>
     <string name="stump_hide">Masquer</string>
     <string name="stump_hide_text">Retirée de la liste, historique conservé. Elle revient si elle vous écrit.</string>
     <string name="stump_nick">Pseudo sur la Bûche</string>

@@ -13,8 +13,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +46,14 @@ import org.json.JSONObject
 
 const val TITLE_MAX = 80
 const val BODY_MAX = 600
+const val BOARD_REFRESH_COOLDOWN_MS = 8000L     // pull-to-refresh on the billboard: at most once per this, so it can't spam the air
 
 /** "ok" | "off" | "unreachable" | "error" | "" (not loaded yet). */
 fun JSONObject?.webState(): String = this?.optString("state", "") ?: ""
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ColumnScope.BoardPane(key: String, board: JSONObject?, onBoard: (JSONObject) -> Unit) {
+fun ColumnScope.BoardPane(key: String, board: JSONObject?, refreshSignal: Int = 0, onBoard: (JSONObject) -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(key) { mutableStateOf("") }
     var body by remember(key) { mutableStateOf("") }
@@ -72,18 +78,28 @@ fun ColumnScope.BoardPane(key: String, board: JSONObject?, onBoard: (JSONObject)
         loading = true
         scope.launch { onBoard(Engine.obj("stump_board", key, query.trim())); loading = false }
     }
+    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) refresh() }       // the ⋯ Refresh pokes it
 
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
-        item {
-            WebHeader(stringResource(R.string.board_intro), loading) { refresh() }
-        }
-        item { SearchRow(query, { query = it }, stringResource(R.string.board_search_hint)) { refresh() } }
-        when (board.webState()) {
-            "" -> item { Empty(stringResource(R.string.web_loading)) }
-            "unreachable", "error" -> item { WebProblem(board!!) { refresh() } }
-            else -> {
-                if (posts.isEmpty()) item { Empty(stringResource(R.string.board_empty)) }
-                items(posts) { BoardPost(it) }          // ids can be null (older posts): no keys
+    // Pull down to refresh (Dec 11), like Chats and Stumps, with a cooldown so a repeated pull
+    // can't spam the air. No intro line any more — the Board tab already names the section.
+    var lastPull by remember(key) { mutableStateOf(0L) }
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(loading, onRefresh = {
+        val now = System.currentTimeMillis()
+        if (now - lastPull >= BOARD_REFRESH_COOLDOWN_MS) { lastPull = now; refresh() }
+    }, Modifier.weight(1f).fillMaxWidth(), state = pull, indicator = {
+        PullToRefreshDefaults.Indicator(state = pull, isRefreshing = loading,
+            modifier = Modifier.align(Alignment.TopCenter), containerColor = Amber.Panel, color = Amber.Ember)
+    }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+            item { SearchRow(query, { query = it }, stringResource(R.string.board_search_hint)) { refresh() } }
+            when (board.webState()) {
+                "" -> item { Empty(stringResource(R.string.web_loading)) }
+                "unreachable", "error" -> item { WebProblem(board!!) { refresh() } }
+                else -> {
+                    if (posts.isEmpty()) item { Empty(stringResource(R.string.board_empty)) }
+                    items(posts) { BoardPost(it) }          // ids can be null (older posts): no keys
+                }
             }
         }
     }
@@ -490,8 +506,9 @@ fun PluginChips(plugins: JSONObject?, onPick: (String) -> Unit) {
  * notice's text when it's opened (/board <id>), and /post. Each answer comes back over LoRa,
  * so asking shows that it's waiting; nothing is asked twice while an answer is on its way.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
+fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject, refreshSignal: Int = 0) {
     var query by remember(loraKey) { mutableStateOf("") }
     var title by remember(loraKey) { mutableStateOf("") }
     var body by remember(loraKey) { mutableStateOf("") }
@@ -508,10 +525,21 @@ fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
     LaunchedEffect(post.optString("state"), post.optString("id")) {
         if (post.optString("state") == "ok") { title = ""; body = ""; Engine.fire("stump_board_lora", loraKey, query.trim()) }
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
-        item { WebHeader(stringResource(R.string.board_lora_intro), asking) { if (!asking) Engine.fire("stump_board_lora", loraKey, query.trim()) } }
-        item { SearchRow(query, { query = it }, stringResource(R.string.board_search_hint)) {
-            if (!asking) Engine.fire("stump_board_lora", loraKey, query.trim()) } }
+    // Pull down to refresh over LoRa (Dec 11), with a cooldown — this one really is airtime, so
+    // a repeated pull inside the window asks nothing. The ⋯ Refresh pokes it too. No intro line.
+    fun ask() { if (!asking) Engine.fire("stump_board_lora", loraKey, query.trim()) }
+    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) ask() }
+    var lastPull by remember(loraKey) { mutableStateOf(0L) }
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(asking, onRefresh = {
+        val now = System.currentTimeMillis()
+        if (now - lastPull >= BOARD_REFRESH_COOLDOWN_MS) { lastPull = now; ask() }
+    }, Modifier.weight(1f).fillMaxWidth(), state = pull, indicator = {
+        PullToRefreshDefaults.Indicator(state = pull, isRefreshing = asking,
+            modifier = Modifier.align(Alignment.TopCenter), containerColor = Amber.Panel, color = Amber.Ember)
+    }) {
+      LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+        item { SearchRow(query, { query = it }, stringResource(R.string.board_search_hint)) { ask() } }
         when (state) {
             "idle", "waiting" -> if (posts.isEmpty()) item { Empty(stringResource(R.string.board_lora_asking)) }
             "no_answer" -> item { Empty(stringResource(R.string.board_lora_no_answer)) }
@@ -538,6 +566,7 @@ fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
                 }
             }
         }
+      }
     }
     // Writing: the same limits as over Wi-Fi (title 80, details 600).
     Column(Modifier.fillMaxWidth().background(Amber.Sidebar).navigationBarsPadding().imePadding().padding(8.dp)) {
