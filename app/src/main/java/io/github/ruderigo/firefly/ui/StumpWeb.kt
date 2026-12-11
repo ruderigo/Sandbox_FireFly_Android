@@ -53,7 +53,7 @@ fun JSONObject?.webState(): String = this?.optString("state", "") ?: ""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ColumnScope.BoardPane(key: String, board: JSONObject?, refreshSignal: Int = 0, onBoard: (JSONObject) -> Unit) {
+fun ColumnScope.BoardPane(key: String, board: JSONObject?, onBoard: (JSONObject) -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(key) { mutableStateOf("") }
     var body by remember(key) { mutableStateOf("") }
@@ -78,7 +78,6 @@ fun ColumnScope.BoardPane(key: String, board: JSONObject?, refreshSignal: Int = 
         loading = true
         scope.launch { onBoard(Engine.obj("stump_board", key, query.trim())); loading = false }
     }
-    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) refresh() }       // the ⋯ Refresh pokes it
 
     // Pull down to refresh (Dec 11), like Chats and Stumps, with a cooldown so a repeated pull
     // can't spam the air. No intro line any more — the Board tab already names the section.
@@ -508,7 +507,7 @@ fun PluginChips(plugins: JSONObject?, onPick: (String) -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject, refreshSignal: Int = 0) {
+fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
     var query by remember(loraKey) { mutableStateOf("") }
     var title by remember(loraKey) { mutableStateOf("") }
     var body by remember(loraKey) { mutableStateOf("") }
@@ -526,9 +525,8 @@ fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject, refreshSignal: Int
         if (post.optString("state") == "ok") { title = ""; body = ""; Engine.fire("stump_board_lora", loraKey, query.trim()) }
     }
     // Pull down to refresh over LoRa (Dec 11), with a cooldown — this one really is airtime, so
-    // a repeated pull inside the window asks nothing. The ⋯ Refresh pokes it too. No intro line.
+    // a repeated pull inside the window asks nothing. No intro line.
     fun ask() { if (!asking) Engine.fire("stump_board_lora", loraKey, query.trim()) }
-    LaunchedEffect(refreshSignal) { if (refreshSignal > 0) ask() }
     var lastPull by remember(loraKey) { mutableStateOf(0L) }
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(asking, onRefresh = {

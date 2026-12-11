@@ -43,7 +43,6 @@ import kotlinx.coroutines.withContext
 import io.github.ruderigo.firefly.audio.VoiceBubble
 import io.github.ruderigo.firefly.audio.VoiceEncoder
 import io.github.ruderigo.firefly.audio.Opus
-import io.github.ruderigo.firefly.audio.Codec2
 import io.github.ruderigo.firefly.engine.Engine
 import io.github.ruderigo.firefly.net.WifiHttp
 import io.github.ruderigo.firefly.engine.EngineService
@@ -157,7 +156,6 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
     var key by remember(openedAs) { mutableStateOf(openedAs) }
     // "room", unless we're coming back from a DM opened on the DM tab (StumpNav).
     var tab by remember(openedAs) { mutableStateOf(StumpNav.takeReturn(openedAs)) }
-    var boardRefresh by remember(openedAs) { mutableStateOf(0) }     // the ⋯ Refresh pokes the billboard (Dec 11)
     // Opening a DM: remember to land back on the tab we left (the DM list), since the node is
     // rebuilt on return.
     val openDm: (String) -> Unit = { nick -> StumpNav.markReturn(openedAs, tab); go(Route.Dm(key, nick)) }
@@ -258,20 +256,15 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             val adminBase = webKey?.substringAfter("wifi:")
             val adminLabel = stringResource(if (adminBase != null) R.string.admin_menu else R.string.admin_wifi_only)
             val adminName = view.nameText().ifBlank { key.substringAfter(":") }
-            // The ⋯ menu (Dec 11): Refresh (on the billboard), Admin, Hide, Propagation (a jump
-            // to Network settings where this node is picked), Remove. The old propagation banner
-            // and the billboard's inline Refresh moved here to clear the top.
+            // The ⋯ menu (Dec 11): Admin, Hide, Propagation (a jump to Network settings where
+            // this node is picked), Remove. The old propagation banner moved here to clear the
+            // top; the billboard refreshes by a pull-down, so there's no Refresh item.
             val propOffered = view.optJSONObject("propagation")?.optBoolean("enabled", false) == true
-            val refreshLabel = stringResource(R.string.web_refresh)
-            val propLabel = stringResource(R.string.node_propagation)
-            val hideLabel = stringResource(R.string.stump_hide)
-            val removeLabel = stringResource(R.string.stump_remove)
             val menu = mutableListOf<Pair<String, () -> Unit>>()
-            if (tab == "board") menu.add(refreshLabel to { boardRefresh += 1 })
             menu.add(adminLabel to { adminBase?.let { go(Route.Admin(it, adminName)) } })
-            menu.add(hideLabel to { Engine.fire("stump_hide", key); back() })
-            if (propOffered) menu.add(propLabel to { go(Route.Propagation) })
-            menu.add(removeLabel to { menuRemove = true })
+            menu.add(stringResource(R.string.stump_hide) to { Engine.fire("stump_hide", key); back() })
+            if (propOffered) menu.add(stringResource(R.string.node_propagation) to { go(Route.Propagation) })
+            menu.add(stringResource(R.string.stump_remove) to { menuRemove = true })
             OverflowMenu(menu, disabled = if (adminBase == null) setOf(adminLabel) else emptySet())
         }
         if (mesh && !view.optBoolean("reachable", true)) {
@@ -422,8 +415,8 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             Column(Modifier.fillMaxSize()) {
                 when (shown) {
                     "dm" -> PrivatePane(key, view, threads, mesh, openDm)
-                    "board" -> if (webKey == null && loraKey != null) LoraBoardPane(loraKey, loraBoard, boardRefresh)
-                               else BoardPane(webKey ?: key, board, boardRefresh) { board = it }
+                    "board" -> if (webKey == null && loraKey != null) LoraBoardPane(loraKey, loraBoard)
+                               else BoardPane(webKey ?: key, board) { board = it }
                     "files" -> FilesPane(webKey ?: key, shelf) { shelf = it }
                     else -> RoomPane(key, view, mesh, plugins)
                 }

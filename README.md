@@ -15,11 +15,18 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.5-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.7.6-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.7.6-beta.110: Refresh off the ⋯ menu, dead code swept
+
+The Billboard's ⋯ menu drops its Refresh item — pull the board down to
+refresh, as everywhere else. A housekeeping pass removed 46 unused string
+resources (across all three languages) left behind by superseded screens,
+and one unused import. No behaviour change beyond the menu.
 
 ### 0.7.5-beta.110: Billboard tidied, Settings explanations behind an ⓘ
 
