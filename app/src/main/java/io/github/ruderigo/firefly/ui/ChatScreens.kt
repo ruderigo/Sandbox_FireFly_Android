@@ -100,10 +100,10 @@ fun ChatsScreen(go: (Route) -> Unit) {
             containerColor = Amber.Panel, color = Amber.Ember)
     }) {
         LazyColumn(Modifier.fillMaxSize()) {
-            item { ScreenTitle(stringResource(R.string.tab_chats), stringResource(R.string.chats_tab_sub)) }
+            item { ScreenTitle(stringResource(R.string.tab_chats), stringResource(R.string.conversations)) }
             item {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.conversations), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.weight(1f))
                     Button(stringResource(R.string.add_address), primary = false) { adding = !adding }
                 }
                 if (adding) Column(Modifier.padding(horizontal = 12.dp)) {

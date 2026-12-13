@@ -25,7 +25,7 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
 
 The Stumps and Chats tabs now open with a heading and a subtitle pill,
 matching the Radio tab's header: "Stumps" / "Stumps & Mesh" and "Chats" /
-"Chats & People".
+"Conversations" (the duplicate Conversations list header is dropped).
 
 ### 0.8.0-beta.110: Radio and You tabs reorganized
 
