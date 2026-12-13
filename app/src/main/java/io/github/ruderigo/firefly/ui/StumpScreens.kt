@@ -95,10 +95,6 @@ fun StumpsScreen(go: (Route) -> Unit) {
         modifier = Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {     // room for the + button
         item { ScreenTitle(stringResource(R.string.tab_stumps), stringResource(R.string.stumps_tab_sub)) }
-        item {
-            Text(stringResource(R.string.stumps_intro), style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
-        }
         if (nodes.isEmpty()) item { Empty(stringResource(R.string.no_stumps)) }
         items(nodes, key = { it.optString("group").ifBlank { it.optString("key") } }) { n ->
             val mesh = n.optString("transport") == "mesh"

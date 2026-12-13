@@ -89,6 +89,21 @@ private fun SmallFab(icon: Int, label: String, size: Dp = 46.dp, onClick: () -> 
     }
 }
 
+/** A single-action "+ person" button, bottom right, matching StumpFab's look (Chats tab, Dec 13). */
+@Composable
+fun PersonFab(onClick: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
+            .shadow(6.dp, CircleShape).clip(CircleShape).background(Amber.Ember)
+            .clickable(onClick = onClick).size(60.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text("+", style = MaterialTheme.typography.titleLarge.copy(color = Amber.Background))
+            Icon(painterResource(R.drawable.ic_person), contentDescription = stringResource(R.string.add_person_title),
+                tint = Amber.Background, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
 /**
  * The + button › add one: its QR code (a Stump's address page, Stump 1.0.0-beta.51+, or any LXMF
  * app's) or its address typed. AddressIntake decides where it goes (here, an address it can't

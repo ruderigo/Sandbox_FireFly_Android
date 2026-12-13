@@ -2,7 +2,6 @@
 <resources>
     <string name="about">About &amp; App</string>
     <string name="about_text">FireFly 0.1.0. Reticulum and LXMF by Mark Qvist, running unmodified. Same engine as FireFly on RK3326 handhelds. MIT licence.</string>
-    <string name="add_address">Add address</string>
     <string name="address_hint">32-character LXMF address</string>
     <string name="allow_usb">Allow USB access</string>
     <string name="announce_every">Announce every (minutes)</string>
@@ -158,7 +157,6 @@
     <string name="stump_remove_text">Delete it and all its history from this phone.</string>
     <string name="stump_remove_title">Remove %1$s?</string>
     <string name="stumps_hidden">%1$d hidden · show again</string>
-    <string name="stumps_intro">Stump nodes: rooms, people and private messages shared by everyone near a node, and by everyone reachable over LoRa.</string>
     <string name="sync">Sync</string>
     <string name="sync_now">Fetch waiting messages</string>
     <string name="tab_chats">Chats</string>
@@ -451,4 +449,6 @@
     <string name="radio_details">Signal details</string>
     <string name="local_search">Search network</string>
     <string name="stumps_tab_sub">Stumps &amp; Mesh</string>
+    <string name="add_person_title">Add a person</string>
+    <string name="add_person_help">Scan their QR code, or type their LXMF address below.</string>
 </resources>

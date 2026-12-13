@@ -41,16 +41,11 @@ fun ChatsScreen(go: (Route) -> Unit) {
     val convs = engineData(emptyList<JSONObject>()) { Engine.arr("conversations").objects() }
     val peers = engineData(emptyList<JSONObject>()) { Engine.arr("peers").objects() }
     var adding by remember { mutableStateOf(false) }
-    var addr by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
-    // Someone's address from a QR code (a Stump's /address page, another app's): as if typed.
-    // A Stump's goes to the Stumps list, a person's opens a chat (AddressIntake decides, or asks).
-    val scanQr = rememberQrScan { contents ->
-        if (contents == null) { error = ctx.getString(R.string.scan_none); return@rememberQrScan }
-        adding = false; addr = ""; error = null
-        AddressIntake.submit(contents)
-    }
+    // The "+ person" button opens this: scan a QR (a Stump's /address page, another app's) or
+    // type an address. AddressIntake decides where it goes — a person's opens a chat, a Stump's
+    // joins the Stumps list.
+    if (adding) AddPersonPopup(onDismiss = { adding = false })
     val talking = convs.map { it.optString("peer") }.toSet()
     var deleting by remember { mutableStateOf<JSONObject?>(null) }
     var forgetting by remember { mutableStateOf<JSONObject?>(null) }
@@ -99,27 +94,8 @@ fun ChatsScreen(go: (Route) -> Unit) {
         PullToRefreshDefaults.Indicator(state = pull, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter),
             containerColor = Amber.Panel, color = Amber.Ember)
     }) {
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {     // room for the + button
             item { ScreenTitle(stringResource(R.string.tab_chats), stringResource(R.string.conversations)) }
-            item {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.weight(1f))
-                    Button(stringResource(R.string.add_address), primary = false) { adding = !adding }
-                }
-                if (adding) Column(Modifier.padding(horizontal = 12.dp)) {
-                    Field(addr, { addr = it; error = null }, Modifier.fillMaxWidth(), hint = stringResource(R.string.address_hint), mono = true)
-                    error?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
-                    Row(Modifier.padding(vertical = 8.dp)) {
-                        Button(stringResource(R.string.scan_qr), primary = false) { scanQr() }
-                        Spacer(Modifier.width(8.dp))
-                        Button(stringResource(R.string.open_chat), enabled = addr.isNotBlank()) {
-                            val text = addr
-                            adding = false; addr = ""; error = null
-                            AddressIntake.submit(text)
-                        }
-                    }
-                }
-            }
             if (convs.isEmpty()) item { Empty(stringResource(R.string.no_conversations)) }
             items(convs, key = { it.optString("peer") }) { c ->
                 val unread = c.optInt("unread")
@@ -151,12 +127,52 @@ fun ChatsScreen(go: (Route) -> Unit) {
                 }
             }
         }
+        // Adding a person: the "+ person" button, bottom right (matches Stumps' "+ 🪵").
+        PersonFab { adding = true }
     }
 }
 
 @Composable
 fun hopsLabel(p: JSONObject): String = if (p.isNull("hops")) "" else
     stringResource(R.string.hops, p.optInt("hops"))
+
+/**
+ * The "+ person" button › add someone: their QR code (a Stump's /address page, any LXMF app's)
+ * or their address typed. AddressIntake decides where it lands — a person opens a chat, a Stump
+ * joins the Stumps list.
+ */
+@Composable
+fun AddPersonPopup(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var typed by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun submit(text: String) { AddressIntake.submit(text); onDismiss() }
+    val scanQr = rememberQrScan { contents ->
+        if (contents == null) error = ctx.getString(R.string.scan_none) else submit(contents)
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Amber.Panel, shape = Large,
+        title = { Text(stringResource(R.string.add_person_title), style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                Text(stringResource(R.string.add_person_help), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                Button(stringResource(R.string.scan_qr)) { error = null; scanQr() }
+                Spacer(Modifier.height(10.dp))
+                Field(typed, { typed = it; error = null }, Modifier.fillMaxWidth(),
+                    hint = stringResource(R.string.address_hint), mono = true,
+                    onDone = { if (typed.isNotBlank()) submit(typed) })
+                error?.let { Note(it, error = true) }
+            }
+        },
+        confirmButton = {
+            TextLink(stringResource(R.string.open_chat)) { if (typed.isNotBlank()) submit(typed) }
+        },
+        dismissButton = {
+            Text(stringResource(R.string.cancel), modifier = Modifier.clip(Small).clickable { onDismiss() }.padding(10.dp),
+                style = MaterialTheme.typography.labelLarge.copy(color = Amber.Muted))
+        })
+}
 
 @Composable
 fun ConversationScreen(peer: String, back: () -> Unit, go: (Route) -> Unit = {}) {

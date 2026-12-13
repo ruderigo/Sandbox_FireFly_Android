@@ -2,7 +2,6 @@
 <resources>
     <string name="about">Acerca y app</string>
     <string name="about_text">FireFly 0.1.0. Reticulum y LXMF de Mark Qvist, sin modificar. Mismo motor que FireFly en consolas RK3326. Licencia MIT.</string>
-    <string name="add_address">Añadir dirección</string>
     <string name="address_hint">Dirección LXMF de 32 caracteres</string>
     <string name="allow_usb">Permitir acceso USB</string>
     <string name="announce_every">Anunciar cada (minutos)</string>
@@ -158,7 +157,6 @@
     <string name="stump_remove_text">Eliminarlo con todo su historial de este teléfono.</string>
     <string name="stump_remove_title">¿Eliminar %1$s?</string>
     <string name="stumps_hidden">%1$d oculto(s) · mostrar de nuevo</string>
-    <string name="stumps_intro">Troncos: salas, personas y mensajes privados compartidos por quienes están cerca de un Tronco y por quienes llegan por LoRa.</string>
     <string name="sync">Sincronización</string>
     <string name="sync_now">Recoger mensajes pendientes</string>
     <string name="tab_chats">Chats</string>
@@ -451,4 +449,6 @@
     <string name="radio_details">Detalles de la señal</string>
     <string name="local_search">Buscar la red</string>
     <string name="stumps_tab_sub">Troncos y malla</string>
+    <string name="add_person_title">Añadir una persona</string>
+    <string name="add_person_help">Escanea su código QR, o escribe su dirección LXMF abajo.</string>
 </resources>
