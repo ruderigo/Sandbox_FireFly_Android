@@ -100,6 +100,7 @@ fun ChatsScreen(go: (Route) -> Unit) {
             containerColor = Amber.Panel, color = Amber.Ember)
     }) {
         LazyColumn(Modifier.fillMaxSize()) {
+            item { ScreenTitle(stringResource(R.string.tab_chats), stringResource(R.string.chats_tab_sub)) }
             item {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.conversations), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))

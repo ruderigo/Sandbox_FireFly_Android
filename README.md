@@ -21,10 +21,11 @@ Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.8.1-beta.110: Stumps tab gets a title
+### 0.8.1-beta.110: Stumps and Chats tabs get titles
 
-The Stumps tab now opens with a "Stumps" heading and a "Stumps & Mesh"
-subtitle pill, matching the Radio tab's header.
+The Stumps and Chats tabs now open with a heading and a subtitle pill,
+matching the Radio tab's header: "Stumps" / "Stumps & Mesh" and "Chats" /
+"Chats & People".
 
 ### 0.8.0-beta.110: Radio and You tabs reorganized
 

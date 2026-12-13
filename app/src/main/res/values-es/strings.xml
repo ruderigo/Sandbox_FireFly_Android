@@ -451,4 +451,5 @@
     <string name="radio_details">Detalles de la señal</string>
     <string name="local_search">Buscar la red</string>
     <string name="stumps_tab_sub">Troncos y malla</string>
+    <string name="chats_tab_sub">Chats y gente</string>
 </resources>
