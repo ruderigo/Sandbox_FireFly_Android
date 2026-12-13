@@ -97,13 +97,12 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
 
     Box(Modifier.fillMaxSize()) {
         if (s.length() > 0) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            val radio = s.getJSONObject("radio")
+            ScreenTitle(stringResource(R.string.tab_settings), stringResource(R.string.you_tab_sub))
 
-            // ---------------------------------------------------------- Your name (Save)
+            // ---------------------------------------------------------- Profile & Identity (Save)
             val savedName = s.optString("display_name")
             var name by remember(s) { mutableStateOf(savedName) }
-            // Profile (Nov 2026): your name and your identity together, and announcing yourself.
-            Section(stringResource(R.string.profile)) {
+            Section(stringResource(R.string.profile), collapsible = true, startExpanded = false) {
                 val nameInfo = remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
                     Text(stringResource(R.string.your_name), style = MaterialTheme.typography.titleSmall)
@@ -128,47 +127,19 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                 var sharing by remember { mutableStateOf(false) }
                 if (sharing) ShareIdentityPopup(onDismiss = { sharing = false })
                 Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState())) {
-                    Button(stringResource(R.string.share_button)) { sharing = true }
+                    Button(stringResource(R.string.share_button), icon = "↗") { sharing = true }
                     Spacer(Modifier.width(8.dp))
-                    Button(stringResource(R.string.backup_identity), primary = false) { export.launch("firefly-identity") }
+                    Button(stringResource(R.string.backup_identity), primary = false, icon = "↓") { export.launch("firefly-identity") }
                     Spacer(Modifier.width(8.dp))
-                    Button(stringResource(R.string.restore_identity), primary = false) { import.launch(arrayOf("*/*")) }
-                }
-                val annInfo = remember { mutableStateOf(false) }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    Button(stringResource(R.string.announce_now), primary = false) {
-                        Engine.fire("announce"); show(ctx.getString(R.string.announced))
-                    }
-                    InfoBadge(annInfo)
-                }
-                InfoReveal(annInfo.value, stringResource(R.string.announce_now_help))
-            }
-
-            // ---------------------------------------------------------- LoRa radio (instant)
-            Section(stringResource(R.string.radio)) {
-                Toggle(stringResource(R.string.radio_enabled), radio.optBoolean("enabled")) {
-                    commitSettings(JSONObject().put("radio", JSONObject().put("enabled", it)))
-                }
-                Toggle(stringResource(R.string.keep_awake), radio.optBoolean("keep_awake", true)) {
-                    commitSettings(JSONObject().put("radio", JSONObject().put("keep_awake", it)))
+                    Button(stringResource(R.string.restore_identity), primary = false, icon = "↺") { import.launch(arrayOf("*/*")) }
                 }
             }
 
-            // ---------------------------------------------------------- Stump route (instant)
-            // Where a Stump sends your private messages while you're on its Wi-Fi too (its /hello
-            // "prefer", Stump 1.0.0-beta.32): like the Stump's own USB / Bluetooth switch.
-            Section(stringResource(R.string.stump_route), stringResource(R.string.stump_route_help)) {
-                Row {
-                    listOf("wifi" to R.string.stump_route_wifi, "lora" to R.string.stump_route_lora).forEach { (v, label) ->
-                        Chip(stringResource(label), s.optString("stump_prefer", "wifi") == v) {
-                            commitSettings(JSONObject().put("stump_prefer", v))
-                        }
-                    }
-                }
-            }
+            // ---------------------------------------------------------- Presence & Announcements
+            AnnouncingSection()
 
-            // ---------------------------------------------------------- Voice note quality (instant)
-            Section(stringResource(R.string.voice_quality), stringResource(R.string.voice_q_help)) {
+            // ---------------------------------------------------------- Messaging & Audio (instant)
+            Section(stringResource(R.string.voice_quality), stringResource(R.string.voice_q_help), collapsible = true, startExpanded = false) {
                 val current = s.optInt("voice_mode", 0)
                 val choices = listOf(0 to stringResource(R.string.voice_auto), 3 to "700C", 4 to "1200", 7 to "1600",
                     8 to "2400", 9 to "3200", Opus.MODE_OGG to "Opus")
@@ -196,7 +167,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                 value = Engine.arr("blocked").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
             }
             var blockAddr by remember { mutableStateOf("") }
-            Section(stringResource(R.string.blocked_people), stringResource(R.string.blocked_help)) {
+            Section(stringResource(R.string.blocked_people), stringResource(R.string.blocked_help), collapsible = true, startExpanded = false) {
                 if (blockedPeople.isEmpty()) Text(stringResource(R.string.blocked_none), style = MaterialTheme.typography.bodySmall)
                 blockedPeople.forEach { b ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -222,11 +193,8 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
                 }
             }
 
-            // ---------------------------------------------------------- Advanced
-            Text(stringResource(R.string.settings_advanced), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 4.dp))
-            AdvancedDiscovery(go)
-            // ---------------------------------------------------------- Other links (Save)
+            // ---------------------------------------------------------- Advanced Network Links (Save)
+            // Discovery (On this network / Heard on LoRa) moved to the Radio tab's Live Airwaves (Dec 13).
             val savedTcp = (s.optJSONArray("tcp_peers") ?: JSONArray()).strings().joinToString("\n")
             val savedHosts = (s.optJSONArray("rnode_hosts") ?: JSONArray()).strings().joinToString("\n")
             var tcp by remember(s) { mutableStateOf(savedTcp) }
@@ -234,7 +202,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             fun lines(t: String) = t.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val tcpValid = lines(tcp).all { l -> l.substringAfterLast(':', "").toIntOrNull()?.let { it in 1..65535 } == true &&
                 l.substringBeforeLast(':').isNotBlank() }
-            Section(stringResource(R.string.other_links), stringResource(R.string.other_links_help)) {
+            Section(stringResource(R.string.other_links), stringResource(R.string.other_links_help), collapsible = true, startExpanded = false) {
                 Labeled(stringResource(R.string.tcp_peers), info = stringResource(R.string.tcp_peers_help)) { Field(tcp, { tcp = it }, Modifier.fillMaxWidth(), hint = "host:4242", singleLine = false, mono = true) }
                 Labeled(stringResource(R.string.wifi_rnodes), info = stringResource(R.string.wifi_rnodes_help)) { Field(hosts, { hosts = it }, Modifier.fillMaxWidth(), hint = "10.0.0.50", singleLine = false, mono = true) }
                 SaveRow(dirty = lines(tcp) != lines(savedTcp) || lines(hosts) != lines(savedHosts),
@@ -247,7 +215,7 @@ fun SettingsScreen(go: (Route) -> Unit = {}) {
             }
 
 
-            Section(stringResource(R.string.about), stringResource(R.string.about_text)) {
+            Section(stringResource(R.string.about), stringResource(R.string.about_text), collapsible = true, startExpanded = false) {
                 KeyValue(stringResource(R.string.version), versionLabel(ctx))
                 UpdateRow()
                 Button(stringResource(R.string.quit), primary = false, modifier = Modifier.padding(top = 10.dp)) { EngineService.quit(ctx) }

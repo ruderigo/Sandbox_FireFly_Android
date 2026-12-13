@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about">Acerca de</string>
+    <string name="about">Acerca y app</string>
     <string name="about_text">FireFly 0.1.0. Reticulum y LXMF de Mark Qvist, sin modificar. Mismo motor que FireFly en consolas RK3326. Licencia MIT.</string>
     <string name="add_address">Añadir dirección</string>
     <string name="address_hint">Dirección LXMF de 32 caracteres</string>
@@ -9,7 +9,7 @@
     <string name="announce_help">Los Troncos te mantienen accesible por MD una hora tras tu último anuncio. Mantenlo por debajo de 60.</string>
     <string name="announce_invalid">Escribe minutos de 0 a 1440 (0 = nunca).</string>
     <string name="announce_now">Anunciar ahora</string>
-    <string name="announcing">Anuncios</string>
+    <string name="announcing">Presencia y anuncios</string>
     <string name="app_name">FireFly</string>
     <string name="backup_identity">Copia de seguridad</string>
     <string name="bandwidth">Ancho de banda (kHz)</string>
@@ -78,7 +78,7 @@
     <string name="on_air">Al aire: %1$s</string>
     <string name="on_air_applying">Aplicando los ajustes… al aire mientras tanto: %1$s</string>
     <string name="open_chat">Abrir</string>
-    <string name="other_links">Otros enlaces</string>
+    <string name="other_links">Enlaces de red avanzados</string>
     <string name="packet_link">%1$d bytes: requiere enlace, más tiempo al aire</string>
     <string name="packet_one">%1$d / 295 bytes: un paquete</string>
     <string name="pair">Emparejar</string>
@@ -162,8 +162,8 @@
     <string name="sync">Sincronización</string>
     <string name="sync_now">Recoger mensajes pendientes</string>
     <string name="tab_chats">Chats</string>
-    <string name="tab_network">Red</string>
-    <string name="tab_settings">Ajustes</string>
+    <string name="tab_network">Radio</string>
+    <string name="tab_settings">Tú</string>
     <string name="tab_stumps">Troncos</string>
     <string name="tcp_invalid">Cada par TCP es host:puerto, uno por línea.</string>
     <string name="tcp_peers">Pares TCP (un host:puerto por línea)</string>
@@ -212,7 +212,7 @@
     <string name="voice_q_help">Se aplica a todas las notas que envías, MD de voz a través de un Tronco incluidos. Las que recibes se reproducen en cualquier calidad.</string>
     <string name="voice_q_opus">Voz natural en todos los enlaces. Por defecto. Unas seis veces el tamaño de Codec 2 1200: en LoRa, una nota completa de 15 s ocupa cerca de un minuto de tiempo al aire.</string>
     <string name="voice_q_opus_cost">Opus 8 kbps · una nota de 15 s ocupa unos 13,4 KB</string>
-    <string name="voice_quality">Calidad de las notas de voz</string>
+    <string name="voice_quality">Mensajes y audio</string>
     <string name="voice_recording">● %1$s s / 15 s · desliza a la izquierda para cancelar</string>
     <string name="voice_release">Suelta para enviar</string>
     <string name="voice_unsupported">Nota de voz (formato aún no compatible)</string>
@@ -435,7 +435,7 @@
     <string name="share_copy">Copiar</string>
     <string name="share_send">Compartir…</string>
     <string name="share_copied">Copiado</string>
-    <string name="profile">Perfil</string>
+    <string name="profile">Perfil e identidad</string>
     <string name="announced">Anunciado</string>
     <string name="announce_now_help">Avisa a la red de que estás aquí ahora, con tu nombre, sin esperar al próximo anuncio.</string>
     <string name="prop_switch">Usar un nodo de propagación</string>
@@ -443,4 +443,11 @@
     <string name="other_links_help">Otras formas de que FireFly llegue a la red Reticulum, además de LoRa y el Wi-Fi local. Déjalo vacío si no lo necesitas.</string>
     <string name="tcp_peers_help">Un hub de Reticulum en Internet o en tu red, como host:puerto (a menudo el puerto 4242). FireFly se conecta y llega a todos los que están enlazados a él.</string>
     <string name="wifi_rnodes_help">Un RNode que está en tu Wi-Fi en vez de conectado o emparejado por Bluetooth: su dirección en la red.</string>
+    <string name="sec_connection">Conexión y hardware</string>
+    <string name="sec_transport">Transporte y propagación</string>
+    <string name="sec_live_airwaves">Ondas en directo (oído por LoRa)</string>
+    <string name="radio_tab_sub">Radio y enlaces</string>
+    <string name="you_tab_sub">Perfil y ajustes</string>
+    <string name="radio_details">Detalles de la señal</string>
+    <string name="local_search">Buscar la red</string>
 </resources>

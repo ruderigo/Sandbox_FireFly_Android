@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -140,7 +141,8 @@ fun RadioChannelEditor() {
     }
 }
 
-/** Announcing: how often FireFly says it's here. */
+/** Presence & Announcements (Dec 13, moved to the You tab): how often FireFly says it's here,
+ *  and a button to announce right now. */
 @Composable
 fun AnnouncingSection() {
     val ctx = LocalContext.current
@@ -148,14 +150,18 @@ fun AnnouncingSection() {
     val s = saver.s
     if (s.length() == 0) return
     fun commitSettings(patch: JSONObject, okText: String = ctx.getString(R.string.settings_saved)) = saver.commit(patch, okText)
-    // ---------------------------------------------------------- Announcing (Save)
     val savedAnnounce = s.optInt("announce_interval_min").toString()
     var announce by remember(s) { mutableStateOf(savedAnnounce) }
-    Section(stringResource(R.string.announcing)) {
-        Labeled(stringResource(R.string.announce_every)) {
+    Section(stringResource(R.string.announcing), stringResource(R.string.announce_now_help), collapsible = true, startExpanded = false) {
+        Text(stringResource(R.string.announce_every), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Field(announce, { announce = it }, Modifier.width(100.dp), mono = true, number = true)
+            Spacer(Modifier.width(12.dp))
+            Button(stringResource(R.string.announce_now), primary = false) {
+                Engine.fire("announce"); saver.show(ctx.getString(R.string.announced), true)
+            }
         }
-        Text(stringResource(R.string.announce_help), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.announce_help), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         SaveRow(dirty = announce != savedAnnounce, valid = (announce.toIntOrNull() ?: -1) in 0..1440,
             problem = R.string.announce_invalid, onDiscard = { announce = savedAnnounce }) {
             commitSettings(JSONObject().put("announce_interval_min", announce.toInt()))

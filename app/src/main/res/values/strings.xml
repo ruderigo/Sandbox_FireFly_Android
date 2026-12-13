@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about">About</string>
+    <string name="about">About &amp; App</string>
     <string name="about_text">FireFly 0.1.0. Reticulum and LXMF by Mark Qvist, running unmodified. Same engine as FireFly on RK3326 handhelds. MIT licence.</string>
     <string name="add_address">Add address</string>
     <string name="address_hint">32-character LXMF address</string>
@@ -9,7 +9,7 @@
     <string name="announce_help">Stump nodes keep you reachable by DM for an hour after your last announce. Keep this under 60.</string>
     <string name="announce_invalid">Enter minutes from 0 to 1440 (0 = never).</string>
     <string name="announce_now">Announce now</string>
-    <string name="announcing">Announcing</string>
+    <string name="announcing">Presence &amp; Announcements</string>
     <string name="app_name">FireFly</string>
     <string name="backup_identity">Back up</string>
     <string name="bandwidth">Bandwidth (kHz)</string>
@@ -78,7 +78,7 @@
     <string name="on_air">On air now: %1$s</string>
     <string name="on_air_applying">Applying your settings… on air until then: %1$s</string>
     <string name="open_chat">Open</string>
-    <string name="other_links">Other links</string>
+    <string name="other_links">Advanced Network Links</string>
     <string name="packet_link">%1$d bytes: needs a link, more airtime</string>
     <string name="packet_one">%1$d / 295 bytes: one packet</string>
     <string name="pair">Pair</string>
@@ -162,8 +162,8 @@
     <string name="sync">Sync</string>
     <string name="sync_now">Fetch waiting messages</string>
     <string name="tab_chats">Chats</string>
-    <string name="tab_network">Network</string>
-    <string name="tab_settings">Settings</string>
+    <string name="tab_network">Radio</string>
+    <string name="tab_settings">You</string>
     <string name="tab_stumps">Stumps</string>
     <string name="tcp_invalid">Each TCP peer is host:port, one per line.</string>
     <string name="tcp_peers">TCP peers (one host:port per line)</string>
@@ -212,7 +212,7 @@
     <string name="voice_q_help">Applies to every note you send, voice DMs through a Stump included. Notes you receive play in any quality.</string>
     <string name="voice_q_opus">Natural voice on every link. The default. About six times the size of Codec 2 1200: on LoRa a full 15 s note takes about a minute of airtime.</string>
     <string name="voice_q_opus_cost">Opus 8 kbps · a 15 s note is about 13.4 KB</string>
-    <string name="voice_quality">Voice note quality</string>
+    <string name="voice_quality">Messaging &amp; Audio</string>
     <string name="voice_recording">● %1$s s / 15 s · slide left to cancel</string>
     <string name="voice_release">Release to send</string>
     <string name="voice_unsupported">Voice note (format not supported yet)</string>
@@ -435,7 +435,7 @@
     <string name="share_copy">Copy</string>
     <string name="share_send">Share…</string>
     <string name="share_copied">Copied</string>
-    <string name="profile">Profile</string>
+    <string name="profile">Profile &amp; Identity</string>
     <string name="announced">Announced</string>
     <string name="announce_now_help">Tells the network you\'re here now, with your name, instead of waiting for the next announce.</string>
     <string name="prop_switch">Use a propagation node</string>
@@ -443,4 +443,11 @@
     <string name="other_links_help">Extra ways for FireFly to reach the Reticulum network besides LoRa and the local Wi-Fi. Leave them empty if you don\'t need them.</string>
     <string name="tcp_peers_help">A Reticulum hub on the internet or your network, as host:port (often port 4242). FireFly connects to it and reaches everyone it\'s linked to.</string>
     <string name="wifi_rnodes_help">An RNode that\'s on your Wi-Fi rather than plugged in or paired by Bluetooth: its address on the network.</string>
+    <string name="sec_connection">Connection &amp; Hardware</string>
+    <string name="sec_transport">Transport &amp; Propagation</string>
+    <string name="sec_live_airwaves">Live Airwaves (Heard on LoRa)</string>
+    <string name="radio_tab_sub">Radio &amp; Links</string>
+    <string name="you_tab_sub">Profile &amp; Settings</string>
+    <string name="radio_details">Signal details</string>
+    <string name="local_search">Search network</string>
 </resources>

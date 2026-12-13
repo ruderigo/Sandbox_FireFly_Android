@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,13 +111,19 @@ private fun Light(color: Color, label: String) {
 }
 
 @Composable
-fun Button(text: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
+fun Button(text: String, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true,
+           icon: String? = null, onClick: () -> Unit) {
     val bg = if (!enabled) Amber.Row else if (primary) Amber.Ember else Color.Transparent
     val fg = if (!enabled) Amber.Dim else if (primary) Amber.Background else Amber.Ember
     Box(modifier.clip(Medium).background(bg).border(1.dp, if (primary) bg else Amber.Border, Medium)
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(color = fg))
+        if (icon == null) Text(text, style = MaterialTheme.typography.labelLarge.copy(color = fg))
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, style = MaterialTheme.typography.labelLarge.copy(color = fg))
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(color = fg))
+        }
     }
 }
 
@@ -182,19 +189,46 @@ fun stateGlyph(state: String): String = when (state) {
 }
 
 @Composable
-fun Section(title: String, info: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, info: String? = null, collapsible: Boolean = false, startExpanded: Boolean = true,
+            content: @Composable ColumnScope.() -> Unit) {
     // `info`, when given, is the section's explanation: it folds behind an ⓘ on the header and
     // opens at the top of the panel (Dec 11), so the controls aren't pushed down by prose.
+    // `collapsible` (Dec 13): the whole panel folds behind a chevron on the header; the Radio
+    // and You tabs open with every section collapsed, so a tab is a short list of headers.
     val open = remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(!collapsible || startExpanded) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            if (info != null) InfoBadge(open)
+        if (collapsible) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clip(Small).clickable { expanded = !expanded }.padding(vertical = 2.dp, horizontal = 2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (info != null) InfoBadge(open)
+                Text(if (expanded) "⌃" else "⌄", style = MaterialTheme.typography.titleMedium.copy(color = Amber.Muted),
+                    modifier = Modifier.padding(start = 6.dp, end = 4.dp))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (info != null) InfoBadge(open)
+            }
         }
-        Column(Modifier.fillMaxWidth().clip(Large).background(Amber.Panel).border(1.dp, Amber.Border, Large).padding(12.dp)) {
-            if (info != null) InfoReveal(open.value, info)
-            content()
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(top = if (collapsible) 6.dp else 0.dp).clip(Large)
+                .background(Amber.Panel).border(1.dp, Amber.Border, Large).padding(12.dp)) {
+                if (info != null) InfoReveal(open.value, info)
+                content()
+            }
         }
+    }
+}
+
+/** A tab's heading: the big name and a small subtitle pill (Dec 13, Radio & You tabs). */
+@Composable
+fun ScreenTitle(title: String, subtitle: String) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        Text(subtitle, style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted),
+            modifier = Modifier.padding(top = 4.dp).clip(Small).background(Amber.Row).padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 

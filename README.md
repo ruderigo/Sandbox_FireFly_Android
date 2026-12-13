@@ -15,11 +15,26 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.7.6-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.0-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.0-beta.110: Radio and You tabs reorganized
+
+The two tabs are renamed and re-laid-out. **Network → Radio** gathers
+everything about the link: Connection & Hardware (the LoRa on/off and
+keep-awake switches move here from Settings, beside the RNode and its
+read-out, now folded behind a chevron), Radio Channel, Transport &
+Propagation (the Stump-messages route moves here too), and Live Airwaves —
+the heard-on-LoRa list, relocated and renamed, above the local network and
+a Search network sweep. **Settings → You** keeps only what's about you:
+Profile & Identity (the Share / Back up / Restore buttons gain icons),
+Presence & Announcements, Messaging & Audio, Blocked People, Advanced
+Network Links, About & App. Every section is collapsible and starts
+collapsed, so each tab opens as a short list of headings. Sections can now
+fold (`Section(collapsible = true)`), and `Button` takes an optional icon.
 
 ### 0.7.6-beta.110: Refresh off the ⋯ menu, dead code swept
 

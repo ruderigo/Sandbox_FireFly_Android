@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,15 +24,28 @@ import io.github.ruderigo.firefly.engine.Engine
 import io.github.ruderigo.firefly.engine.objects
 import io.github.ruderigo.firefly.radio.BlePairing
 import io.github.ruderigo.firefly.radio.RadioLinks
+import io.github.ruderigo.firefly.net.WifiHttp
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
 fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
-    val ctx = LocalContext.current
-    val settings = engineData(JSONObject()) { Engine.obj("settings_get") }
+    val scope = rememberCoroutineScope()
+    var settingsReload by remember { mutableStateOf(0) }
+    val settings = engineData(JSONObject(), settingsReload) { Engine.obj("settings_get") }
+    val radioSettings = settings.optJSONObject("radio") ?: JSONObject()
     val r = status.optJSONObject("radio") ?: JSONObject()
     val state = r.optString("state", "off")
-    val paired = settings.optJSONObject("radio")?.optJSONArray("ble_devices")?.objects() ?: emptyList()
+    val paired = radioSettings.optJSONArray("ble_devices")?.objects() ?: emptyList()
+    // Instant settings (LoRa on/off, keep-awake, Stump route) applied here too (Dec 13), the
+    // same engine call Settings used; reload once it has taken.
+    fun saveSettings(patch: JSONObject) {
+        scope.launch { withContext(Dispatchers.IO) { Engine.callOk("settings_set", patch.toString()) }; settingsReload++ }
+    }
     // Busy: a Search now or a Use being carried out, or an RNode being connected. The buttons
     // wait meanwhile. A press counts as busy at once, until the engine's status says so itself.
     var pressedAt by remember { mutableStateOf(0L) }
@@ -47,8 +61,18 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
+        item { ScreenTitle(stringResource(R.string.tab_network), stringResource(R.string.radio_tab_sub)) }
+
+        // ---- Connection & Hardware: the radio on/off, the attached RNode, the hardware read-out.
         item {
-            Section(stringResource(R.string.radio)) {
+            Section(stringResource(R.string.sec_connection), collapsible = true, startExpanded = false) {
+                Toggle(stringResource(R.string.radio_enabled), radioSettings.optBoolean("enabled")) {
+                    saveSettings(JSONObject().put("radio", JSONObject().put("enabled", it)))
+                }
+                Toggle(stringResource(R.string.keep_awake), radioSettings.optBoolean("keep_awake", true)) {
+                    saveSettings(JSONObject().put("radio", JSONObject().put("keep_awake", it)))
+                }
+                Spacer(Modifier.height(10.dp))
                 val stateText = when (state) {
                     "online" -> stringResource(R.string.radio_state_online)
                     "connecting" -> stringResource(R.string.radio_state_connecting)
@@ -62,25 +86,6 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                 r.optString("detail").takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 }
-                Spacer(Modifier.height(8.dp))
-                // Which RNode: "RNode EA69" (its Bluetooth name), the USB device, or a Wi-Fi host.
-                r.optString("device").takeIf { it.isNotBlank() && it != "null" && state in listOf("online", "connecting") }?.let {
-                    KeyValue(stringResource(R.string.rnode), it)
-                }
-                if (state == "online") {
-                    KeyValue(stringResource(R.string.link), when (r.optString("kind")) {
-                        "ble" -> "Bluetooth LE"; "usb" -> "USB"; else -> "Wi-Fi" })
-                    KeyValue(stringResource(R.string.board), r.optString("board"))
-                    // The RNode's own report of what it runs with; ✓ when it matches what it was set to.
-                    KeyValue(stringResource(R.string.channel), "%.3f MHz  %d kHz  SF%d  4/%d  %d dBm".format(
-                        r.optDouble("frequency", 0.0) / 1e6, r.optInt("bandwidth") / 1000, r.optInt("sf"), r.optInt("cr"), r.optInt("txpower")) +
-                        if (r.optBoolean("confirmed")) "  ✓" else "  " + stringResource(R.string.not_confirmed))
-                    if (!r.isNull("rssi")) KeyValue(stringResource(R.string.last_packet), "%d dBm  SNR %.1f dB".format(r.optInt("rssi"), r.optDouble("snr")))
-                    if (!r.isNull("noise_floor")) KeyValue(stringResource(R.string.noise_floor), "${r.optInt("noise_floor")} dBm")
-                    KeyValue(stringResource(R.string.channel_load), "%.1f %%  airtime %.1f %%".format(r.optDouble("channel_load", 0.0), r.optDouble("airtime", 0.0)))
-                    if (!r.isNull("battery")) KeyValue(stringResource(R.string.battery), "${r.optInt("battery")} %" + if (r.optBoolean("charging")) " ⚡" else "")
-                    KeyValue(stringResource(R.string.traffic), "↑ %s  ↓ %s".format(bytes(r.optLong("tx")), bytes(r.optLong("rx"))))
-                }
                 Row(Modifier.padding(top = 10.dp)) {
                     Button(stringResource(if (trying && pressed == "search") R.string.searching_now else R.string.search_now),
                         enabled = !trying) {
@@ -90,54 +95,91 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Button(stringResource(R.string.pair_ble), primary = false) { go(Route.Pair) }
                 }
-                // Its channel (moved here from Settings): saved, then confirmed by the RNode.
-                RadioChannelEditor()
-            }
-        }
-        item { AnnouncingSection() }
-        if (usbWaiting.isNotEmpty()) item {
-            Section(stringResource(R.string.usb_permission)) {
-                usbWaiting.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                Spacer(Modifier.height(6.dp))
-                Button(stringResource(R.string.allow_usb)) {
-                    Engine.links.usbNeedingPermission().forEach { Engine.links.requestUsbPermission(it) }
+                if (usbWaiting.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.usb_permission), style = MaterialTheme.typography.labelMedium)
+                    usbWaiting.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Spacer(Modifier.height(6.dp))
+                    Button(stringResource(R.string.allow_usb)) {
+                        Engine.links.usbNeedingPermission().forEach { Engine.links.requestUsbPermission(it) }
+                    }
                 }
-            }
-        }
-        if (paired.isNotEmpty()) item {
-            Section(stringResource(R.string.paired_rnodes)) {
-                paired.forEach { d ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(d.nameText(), style = MaterialTheme.typography.bodyLarge)
-                            Text(d.optString("address"), style = MaterialTheme.typography.labelSmall)
-                        }
-                        // The one in use says so; any other can be switched to.
-                        val inUse = state == "online" && r.optString("port").equals("ble:" + d.optString("address"), ignoreCase = true)
-                        if (inUse) {
-                            Text(stringResource(R.string.in_use), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
-                        } else {
-                            val addr = d.optString("address")
-                            val connectingThis = trying && (pressed.equals(addr, ignoreCase = true) ||
-                                (state == "connecting" && r.optString("port").equals("ble:$addr", ignoreCase = true)))
-                            Button(stringResource(if (connectingThis) R.string.connecting_rnode else R.string.use_rnode),
-                                enabled = !trying) {
-                                pressed = addr; pressedAt = System.currentTimeMillis()
-                                Engine.fire("use_ble_device", addr)
+                if (paired.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(stringResource(R.string.paired_rnodes), style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(bottom = 4.dp))
+                    paired.forEach { d ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.nameText(), style = MaterialTheme.typography.bodyLarge)
+                                Text(d.optString("address"), style = MaterialTheme.typography.labelSmall)
                             }
+                            val inUse = state == "online" && r.optString("port").equals("ble:" + d.optString("address"), ignoreCase = true)
+                            if (inUse) {
+                                Text(stringResource(R.string.in_use), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+                            } else {
+                                val addr = d.optString("address")
+                                val connectingThis = trying && (pressed.equals(addr, ignoreCase = true) ||
+                                    (state == "connecting" && r.optString("port").equals("ble:$addr", ignoreCase = true)))
+                                Button(stringResource(if (connectingThis) R.string.connecting_rnode else R.string.use_rnode),
+                                    enabled = !trying) {
+                                    pressed = addr; pressedAt = System.currentTimeMillis()
+                                    Engine.fire("use_ble_device", addr)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(stringResource(R.string.forget), primary = false) { Engine.fire("remove_ble_device", d.optString("address")) }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Button(stringResource(R.string.forget), primary = false) { Engine.fire("remove_ble_device", d.optString("address")) }
+                    }
+                }
+                // The RNode's full read-out, folded behind a chevron (Dec 13): kept for debugging
+                // the LoRa link without crowding the section.
+                if (state == "online") {
+                    var showDetails by rememberSaveable { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().clip(Small).clickable { showDetails = !showDetails }
+                        .padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.radio_details), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Text(if (showDetails) "⌃" else "⌄", style = MaterialTheme.typography.titleMedium.copy(color = Amber.Muted),
+                            modifier = Modifier.padding(start = 6.dp, end = 4.dp))
+                    }
+                    if (showDetails) {
+                        r.optString("device").takeIf { it.isNotBlank() && it != "null" }?.let { KeyValue(stringResource(R.string.rnode), it) }
+                        KeyValue(stringResource(R.string.link), when (r.optString("kind")) {
+                            "ble" -> "Bluetooth LE"; "usb" -> "USB"; else -> "Wi-Fi" })
+                        KeyValue(stringResource(R.string.board), r.optString("board"))
+                        KeyValue(stringResource(R.string.channel), "%.3f MHz  %d kHz  SF%d  4/%d  %d dBm".format(
+                            r.optDouble("frequency", 0.0) / 1e6, r.optInt("bandwidth") / 1000, r.optInt("sf"), r.optInt("cr"), r.optInt("txpower")) +
+                            if (r.optBoolean("confirmed")) "  ✓" else "  " + stringResource(R.string.not_confirmed))
+                        if (!r.isNull("rssi")) KeyValue(stringResource(R.string.last_packet), "%d dBm  SNR %.1f dB".format(r.optInt("rssi"), r.optDouble("snr")))
+                        if (!r.isNull("noise_floor")) KeyValue(stringResource(R.string.noise_floor), "${r.optInt("noise_floor")} dBm")
+                        KeyValue(stringResource(R.string.channel_load), "%.1f %%  airtime %.1f %%".format(r.optDouble("channel_load", 0.0), r.optDouble("airtime", 0.0)))
+                        if (!r.isNull("battery")) KeyValue(stringResource(R.string.battery), "${r.optInt("battery")} %" + if (r.optBoolean("charging")) " ⚡" else "")
+                        KeyValue(stringResource(R.string.traffic), "↑ %s  ↓ %s".format(bytes(r.optLong("tx")), bytes(r.optLong("rx"))))
                     }
                 }
             }
         }
+
+        // ---- Radio Channel
+        item { Section(stringResource(R.string.radio_channel), collapsible = true, startExpanded = false) { RadioChannelEditor() } }
+
+        // ---- Transport & Propagation: where Stump messages ride, and the propagation node.
         item {
             val p = status.optJSONObject("propagation") ?: JSONObject()
-            // One switch (Nov 2026): On = automatic (or the node picked by hand), collecting your
-            // messages and leaving them for people out of reach; Off = neither. Details when on.
             val on = p.optString("mode", "auto") != "off"
-            Section(stringResource(R.string.propagation)) {
+            Section(stringResource(R.string.sec_transport), collapsible = true, startExpanded = false) {
+                Text(stringResource(R.string.stump_route), style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.padding(top = 4.dp)) {
+                    listOf("wifi" to R.string.stump_route_wifi, "lora" to R.string.stump_route_lora).forEach { (v, label) ->
+                        Chip(stringResource(label), settings.optString("stump_prefer", "wifi") == v) {
+                            saveSettings(JSONObject().put("stump_prefer", v))
+                        }
+                    }
+                }
+                Text(stringResource(R.string.stump_route_help), style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Amber.Border))
+                Spacer(Modifier.height(12.dp))
                 Toggle(stringResource(R.string.prop_switch), on) { Engine.fire("propagation_set", it) }
                 Text(stringResource(R.string.prop_switch_help), style = MaterialTheme.typography.bodySmall)
                 androidx.compose.animation.AnimatedVisibility(on) {
@@ -145,22 +187,59 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                 }
             }
         }
-        item { Text(stringResource(R.string.interfaces), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp)) }
-        // Notes about problems: in one place above the list, one line each (proposal-interface-names
-        // v2). A row below says up or down and nothing more.
+
+        // ---- Live Airwaves (heard on LoRa) + the local network
+        item { LiveAirwavesSection(status, go) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * Live Airwaves (Dec 13): the Stumps and peers heard on LoRa (bars, hops, SNR, RSSI — the old
+ * "Heard on LoRa", relocated and renamed, behaviour unchanged), then the local network's
+ * interfaces and a Search network sweep for Stumps on the Wi-Fi.
+ */
+@Composable
+private fun LiveAirwavesSection(status: JSONObject, go: (Route) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val gateway by WifiHttp.gateway.collectAsState()
+    val local by WifiHttp.local.collectAsState()
+    var lan by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var sweeping by remember { mutableStateOf(false) }
+    fun openStump(base: String) {
+        scope.launch { val key = withContext(Dispatchers.IO) { Engine.call("stump_connect_wifi", base) }; if (key.isNotEmpty()) go(Route.Node(key)) }
+    }
+    fun searchLan() {
+        val l = local ?: return
+        if (sweeping) return
+        sweeping = true
+        scope.launch {
+            val skip = JSONArray().apply { gateway?.let { put(it) } }.toString()
+            lan = withContext(Dispatchers.IO) { Engine.arr("discover_lan", l.substringBefore('/'), l.substringAfter('/').toIntOrNull() ?: 24, skip).objects() }
+            sweeping = false
+        }
+    }
+    val mesh = engineData(emptyList<JSONObject>()) {
+        Engine.arr("stump_nodes").objects().filter { "mesh" in (it.optJSONArray("transports")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList()) }
+    }
+    Section(stringResource(R.string.sec_live_airwaves), collapsible = true, startExpanded = false) {
+        if (mesh.isEmpty()) Text(stringResource(R.string.find_lora_none), style = MaterialTheme.typography.bodySmall)
+        else {
+            Text(stringResource(R.string.find_lora_help), style = MaterialTheme.typography.bodySmall)
+            for (n in mesh) LoraRow(n) { go(Route.Node(meshKey(n))) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Amber.Border))
+        Spacer(Modifier.height(10.dp))
+        // Notes about problems, then one row per interface (up/down, bytes as rnstatus writes them).
         val notes = listOfNotNull(status.optString("note").takeIf { it.isNotBlank() && it != "null" }) +
             (status.optJSONArray("interface_notes")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList())
-        items(notes) { n ->
-            Text(n, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error))
-        }
-        items((status.optJSONArray("interfaces")?.objects() ?: emptyList())) { i ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        notes.forEach { n -> Text(n, modifier = Modifier.padding(vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error)) }
+        (status.optJSONArray("interfaces")?.objects() ?: emptyList()).forEach { i ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(Small).background(if (i.optBoolean("online")) Amber.Ember else Amber.Dim))
                 Spacer(Modifier.width(10.dp))
-                // Two lines (proposal-interface-names, Nov 28): a plain label for everyone, then,
-                // small and grey, exactly what rnstatus prints (never translated: the line to
-                // quote between teams), with its Mode when not Full and an AutoInterface's peers.
                 Column(Modifier.weight(1f)) {
                     Text(interfaceLabel(i), style = MaterialTheme.typography.labelLarge.copy(fontWeight = null))
                     val rns = i.optString("rns").takeIf { it.isNotBlank() && it != "null" }
@@ -169,12 +248,16 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                     if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "),
                         style = MaterialTheme.typography.labelSmall.copy(color = Amber.Dim))
                 }
-                // Sent first, and sizes as rnstatus writes them ("10.88 KB").
                 Text("↑%s  ↓%s".format(i.optString("tx_text").ifBlank { bytes(i.optLong("tx")) },
                     i.optString("rx_text").ifBlank { bytes(i.optLong("rx")) }), style = MaterialTheme.typography.labelSmall)
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+        Button(stringResource(if (sweeping) R.string.find_lan_searching else R.string.local_search),
+            primary = false, enabled = !sweeping && local != null, modifier = Modifier.padding(top = 8.dp)) { searchLan() }
+        if (lan?.isEmpty() == true) Note(stringResource(R.string.find_lan_none))
+        for (s in lan ?: emptyList()) Box(Modifier.padding(vertical = 4.dp)) {
+            StumpFound(s, onOpen = { openStump(s.optString("base")) })
+        }
     }
 }
 
