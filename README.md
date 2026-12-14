@@ -10,6 +10,7 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
   <img src="docs/screenshots/chat.png" alt="A chat over LoRa, with signal and a voice note" width="200" />
   <img src="docs/screenshots/stump-room.png" alt="A Stump's room" width="200" />
   <img src="docs/screenshots/stump-dm.png" alt="A private message through a Stump" width="200" />
+  <img src="docs/screenshots/radio.png" alt="The Radio tab, with collapsible sections" width="200" />
 </p>
 
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
