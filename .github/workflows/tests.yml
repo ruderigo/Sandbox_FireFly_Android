@@ -72,6 +72,10 @@ jobs:
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_stump_restart.py
 
+      - name: E2E sealed DMs over Wi-Fi (reference vectors)
+        timeout-minutes: 3
+        run: bash engine-tests/ci_run.sh run_e2e.py
+
       - name: Packed text (more of a chat line in each LoRa packet)
         timeout-minutes: 2
         run: bash engine-tests/ci_run.sh run_packed_text.py
