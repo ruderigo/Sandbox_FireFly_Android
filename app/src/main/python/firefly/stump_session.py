@@ -19,6 +19,7 @@ import json
 import re
 import queue
 import random
+import secrets
 import threading
 import time
 import urllib.parse
@@ -27,6 +28,7 @@ import urllib.request
 import RNS
 
 from . import stump
+from . import e2e
 
 MESH, WIFI = "mesh", "wifi"
 POLL_BASE_S, POLL_MAX_S, POLL_JITTER = 2.0, 30.0, 0.30
@@ -201,6 +203,41 @@ class WifiPipe:
         status, body = self._call("GET", f"/rrc/voice?id={int(dm_id)}", timeout_ms=15000)
         return body if status == 200 and body else None
 
+    def register_key(self, identity):
+        """Give the Stump our sealing key, with its proof (E2E memo step 2): GET a challenge,
+        sign `stump-key:`+challenge, POST `<pub> <sig>`. -> True once the Stump holds it."""
+        try:
+            status, raw = self._call("GET", "/rrc/key?me=1", timeout_ms=8000)
+            if status != 200:
+                return False
+            challenge = json.loads(raw.decode("utf-8") or "{}").get("challenge")
+            if not challenge:
+                return False
+            body = f"{identity.get_public_key().hex()} {e2e.key_proof(identity, challenge)}".encode("ascii")
+            status, raw = self._call("POST", "/rrc/key", body, timeout_ms=8000)
+            return status == 200 and b'"ok"' in raw
+        except Exception as ex:
+            RNS.log(f"Stump key register {self.base} failed: {ex}", RNS.LOG_DEBUG)
+            return False
+
+    def fetch_key(self, nick):
+        """Ask for a person's sealing key when a DM opens (E2E memo step 3), with a fresh nonce so
+        the Stump's signed answer can't be replayed. -> (n_hex, answer dict) on 200/404, else (None, None).
+        The answer has nick/pub/addr/sig on 200; {} or {asking:true} on 404 (no key yet)."""
+        n = secrets.token_hex(16)
+        try:
+            q = f"/rrc/key?nick={urllib.parse.quote(nick, safe='')}&n={n}"
+            status, raw = self._call("GET", q, timeout_ms=8000)
+            if status in (200, 404):
+                try:
+                    return n, (json.loads(raw.decode("utf-8")) if raw[:1] == b"{" else {})
+                except Exception:
+                    return n, {}
+            return None, None
+        except Exception as ex:
+            RNS.log(f"Stump key fetch {self.base} failed: {ex}", RNS.LOG_DEBUG)
+            return None, None
+
     def poke(self):
         self.wake.set()
 
@@ -324,6 +361,7 @@ class WifiPipe:
             a = json.loads(raw.decode("utf-8")) if raw[:1] == b"{" else {}
         except Exception:
             a = {}
+        a["stump_pub"] = d.get("pub")           # the Stump's key (verified above): checks signed /rrc/key answers
         if status == 200 and a.get("hello") == "done":
             return ("name" if a.get("error") == "name" else "done"), a
         if status == 403:
@@ -477,6 +515,8 @@ class StumpSession:
         self.greeted_at = 0.0
         self.greeting_nick = None           # the /nick line we sent as part of the greeting
         self.hello_v2 = False               # this Stump speaks /hello (beta.32)
+        self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
+        self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
         # The billboard over LoRa (Stump 1.0.0-beta.38): asked with /board, read from its answer.
         self.board_lora = {"state": "idle", "q": "", "posts": [], "items": {}, "at": 0.0,
                            "item": None, "post": {"state": "idle"}}
@@ -795,6 +835,52 @@ class StumpSession:
             self.store.update_dm(dm_id, msg_id=msg_id)
         return dm_id
 
+    # ---------------------------------------------------------------- E2E over Wi-Fi: keys
+    def _register_key(self):
+        """Give this Stump our sealing key (Wi-Fi only). Retried on the next greeting, and when a
+        poll says the Stump forgot it (e2e: false, after it restarted)."""
+        if self.pipe.kind != WIFI or not hasattr(self.pipe, "register_key"):
+            return
+        try:
+            self.e2e_registered = self.pipe.register_key(self.core.identity)
+        except Exception:
+            self.e2e_registered = False
+
+    def _safety_code(self, their_pub):
+        try:
+            return e2e.safety_code(self.core.identity.get_public_key().hex(), their_pub)
+        except Exception:
+            return ""
+
+    def ensure_peer_key(self, nick):
+        """When a DM with `nick` opens, fetch, verify and remember their sealing key. -> a status
+        dict for the thread: locked (+ code), waiting (ask again shortly), not_secure, or changed
+        (+ code, the person must accept the new key). Keeps the key we already hold if the Stump is
+        unreachable or now says it has none (never drops to unsealed silently)."""
+        nick = (nick or "").lstrip("~")
+        if self.pipe.kind != WIFI or not hasattr(self.pipe, "fetch_key") or not nick:
+            return {"state": "not_secure"}
+        held = self.store.stump_key(self.key, nick)
+        n, ans = self.pipe.fetch_key(nick)
+        if ans is None:                                 # unreachable right now
+            return {"state": "locked", "code": self._safety_code(held["pub"]), "pub": held["pub"]} if held \
+                else {"state": "waiting"}
+        pub = ans.get("pub")
+        if not pub:                                     # 404: the Stump has no key for them
+            if held:
+                return {"state": "locked", "code": self._safety_code(held["pub"]), "pub": held["pub"]}
+            return {"state": "waiting" if ans.get("asking") else "not_secure"}
+        if ans.get("sig"):                              # a signing Stump: the answer must check out
+            if not self.stump_pub or not e2e.verify_key_answer(
+                    self.stump_pub, n, nick, ans.get("nick", ""), pub, ans["sig"]):
+                return {"state": "not_secure", "warn": "the Stump's signature on this key doesn't check out"}
+        # else an older Stump doesn't sign: use the key; comparing the code is the check.
+        addr = e2e.addr_for(pub)
+        status, now_held = self.store.remember_stump_key(self.key, nick, pub, addr)
+        if status == "changed":
+            return {"state": "changed", "code": self._safety_code(pub), "new_pub": pub, "old_pub": now_held}
+        return {"state": "locked", "code": self._safety_code(pub), "pub": pub, "addr": addr}
+
     def send_voice_dm(self, nick, mode, data):
         """A voice note as a DM, relayed by the node: Opus or Codec 2, as for any chat.
         Pending until its [DM] <me>: ♪ … line."""
@@ -1015,6 +1101,7 @@ class StumpSession:
             return
         if outcome in ("done", "name"):
             self.hello_v2 = True
+            self.stump_pub = a.get("stump_pub")
             with self.lock:
                 if a.get("nick"):
                     self.nick = str(a["nick"])
@@ -1022,6 +1109,10 @@ class StumpSession:
                            **({"nick": self.nick} if self.nick else {}))
             self._hello_done()
             self._verify_set("ok")
+            # Register our sealing key for E2E (separate from /hello's proof): the Stump lists it
+            # so people on this Stump can seal to us.
+            self.e2e_registered = False
+            threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
             if outcome == "name":               # greeted, but under another name: say why
                 self.store.add_line(self.key, self.room, "reply", str(a.get("message") or
                                     f"the name {name} is someone else's on this Stump: choose another in Settings"))
@@ -1138,6 +1229,10 @@ class StumpSession:
             self._hello_done()
         elif data.get("hello") is None:
             self._hello_not_asked()
+        if self.pipe.kind == WIFI and data.get("e2e") is False and self.e2e_registered:
+            # The Stump forgot our sealing key (it restarted): register it again (E2E memo step 2).
+            self.e2e_registered = False
+            threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
         fields = {}
         if data.get("room") and data["room"] != self.room:
             self.room = data["room"]

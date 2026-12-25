@@ -70,6 +70,13 @@ class FakeRRC:
         self.prefer = {}                # key -> "wifi" | "lora"
         self.hello_429 = 0              # answer this many /hello "429 wait"
         self.hello_forge = False        # sign with the wrong key (an impostor)
+        # E2E over Wi-Fi (/rrc/key): a person's sealing key, with a proof to publish it and a
+        # signed answer when it's asked for (Stump option b).
+        self.pubkeys = {}               # nick (lower) -> public key hex, as published
+        self.key_challenges = {}        # http key -> the challenge we handed out for a registration
+        self.key_registered = {}        # http key -> the pub it registered (poll's "e2e" field)
+        self.sign_key_answers = True    # False simulates an older Stump that doesn't sign answers
+        self.key_answer_nick = None     # override the nick in an answer (to test the nick-match check)
 
     def enable_hello(self):
         import RNS
@@ -105,6 +112,44 @@ class FakeRRC:
             self.prefer[key] = d["prefer"]
         out.update({"hello": self.hello(key) or "done", "nick": self.users[key]["nick"],
                     "lxmf": "ab" * 16, "prefer": self.prefer.get(key, "wifi")})
+        return 200, out
+
+    def key_challenge(self, key):
+        ch = secrets.token_hex(16)
+        self.key_challenges[key] = ch
+        return {"challenge": ch}
+
+    def key_register(self, key, pub, sig):
+        import RNS
+        ch = self.key_challenges.pop(key, None)
+        if not ch:
+            return 400, {"error": "no challenge"}
+        try:
+            ident = RNS.Identity(create_keys=False)
+            ident.load_public_key(bytes.fromhex(pub))
+            ok = ident.validate(bytes.fromhex(sig), ("stump-key:" + ch).encode("ascii"))
+        except Exception:
+            ok = False
+        if not ok:
+            return 403, {"error": "bad proof"}
+        nick = self.users.get(key, {}).get("nick", "")
+        if nick:
+            self.pubkeys[nick.lower()] = pub
+        self.key_registered[key] = pub
+        return 200, {"ok": True}
+
+    def key_lookup(self, nick, n):
+        import RNS
+        pub = self.pubkeys.get((nick or "").lower())
+        if not pub:
+            return 404, {"asking": False}
+        ident = RNS.Identity(create_keys=False)
+        ident.load_public_key(bytes.fromhex(pub))
+        addr = RNS.Destination.hash(ident, "lxmf", "delivery").hex()
+        answer_nick = self.key_answer_nick or nick
+        out = {"nick": answer_nick, "pub": pub, "addr": addr}
+        if self.sign_key_answers and n and self.node_ident:
+            out["sig"] = self.node_ident.sign(f"stump-key-of:{n}:{answer_nick}:{pub}".encode("utf-8")).hex()
         return 200, out
 
     def _take_token(self, key):
@@ -307,6 +352,7 @@ class FakeRRC:
             return {"room": u["room"], "nick": u["nick"], "topic": self.topics[u["room"]],
                     "rooms": sorted(self.rooms), "messages": msgs, "dms": dms,
                     "users": [x["nick"] for x in self.users.values() if x["room"] == u["room"]], "stumps": [],
+                    "e2e": key in self.key_registered,          # our sealing key is still held (E2E over Wi-Fi)
                     "node": {"name": getattr(self, "node_name", "LaBuche Test"), "lxmf": self.node_lxmf},
                     **({"renamed": dict(self.renamed)} if self.renamed else {}),   # Stump 1.0.0-beta.25
                     "hw": {"state": "online", "title": "USB /dev/ttyUSB0 · Heltec V3 · RNode 1.82"}}
@@ -577,6 +623,13 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
                     rrc.hello_429 -= 1
                     return self._json({"hello": "wait", "retry_after": 1}, 429)
                 return self._json(rrc.hello_get(key))
+            if u.path == "/rrc/key":
+                key = self._key()
+                q = parse_qs(u.query)
+                if q.get("me"):
+                    return self._json(rrc.key_challenge(key))
+                code, out = rrc.key_lookup(q.get("nick", [""])[0], q.get("n", [""])[0])
+                return self._json(out, code)
             if u.path == "/rrc/voice":
                 frames = rrc.voice_frames(self._key(), int(parse_qs(u.query).get("id", ["0"])[0]))
                 if frames is None:
@@ -658,6 +711,12 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
                     rrc.hello_429 -= 1
                     return self._json({"hello": "wait", "retry_after": 1}, 429)
                 code, out = rrc.hello_post(key, d)
+                return self._json(out, code)
+            if u.path == "/rrc/key":
+                key = self._key()
+                n = int(self.headers.get("Content-Length", "0"))
+                parts = self.rfile.read(n).decode("utf-8").strip().split()
+                code, out = rrc.key_register(key, parts[0] if parts else "", parts[1] if len(parts) > 1 else "")
                 return self._json(out, code)
             if u.path == "/rrc/voice":
                 q = parse_qs(u.query)

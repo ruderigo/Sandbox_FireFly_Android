@@ -76,6 +76,10 @@ jobs:
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_e2e.py
 
+      - name: E2E over Wi-Fi — key exchange and trust-on-first-use
+        timeout-minutes: 3
+        run: bash engine-tests/ci_run.sh run_e2e_keys.py
+
       - name: Packed text (more of a chat line in each LoRa packet)
         timeout-minutes: 2
         run: bash engine-tests/ci_run.sh run_packed_text.py

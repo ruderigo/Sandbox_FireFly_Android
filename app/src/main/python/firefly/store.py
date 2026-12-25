@@ -111,6 +111,14 @@ CREATE TABLE IF NOT EXISTS stump_dms (
     audio_ms    INTEGER
 );
 CREATE INDEX IF NOT EXISTS stump_dms_thread ON stump_dms(node, nick, id);
+CREATE TABLE IF NOT EXISTS stump_keys (   -- a person's sealing key at a Stump (E2E over Wi-Fi), trust-on-first-use
+    node      TEXT NOT NULL,              -- the Stump's entry key
+    nick      TEXT NOT NULL,              -- lower case
+    pub       TEXT NOT NULL,              -- 128 hex: their Reticulum public key
+    addr      TEXT NOT NULL,              -- 16 hex: lxmf.delivery address, derived from pub
+    first_ts  REAL NOT NULL,              -- when first seen; the key is kept, a change is warned
+    PRIMARY KEY (node, nick)
+);
 """
 
 ROOM_LOG_KEEP = 400   # per room; the node itself keeps only 60
@@ -354,6 +362,29 @@ class Store:
     def stump_node(self, key):
         rows = self._read("SELECT * FROM stump_nodes WHERE key=?", (key,))
         return _decode_node(rows[0]) if rows else None
+
+    # ---------------------------------------------------------------- sealing keys (E2E, trust-on-first-use)
+    def stump_key(self, node, nick):
+        rows = self._read("SELECT * FROM stump_keys WHERE node=? AND nick=?", (node, (nick or "").lower()))
+        return rows[0] if rows else None
+
+    def remember_stump_key(self, node, nick, pub, addr):
+        """First key seen for a person is kept; a later, different key is reported, not silently
+        taken (Signal-style). -> ("new"|"same"|"changed", the key we hold now)."""
+        nick = (nick or "").lower()
+        row = self.stump_key(node, nick)
+        if row is None:
+            self._write("INSERT INTO stump_keys(node, nick, pub, addr, first_ts) VALUES (?,?,?,?,?)",
+                        (node, nick, pub, addr, time.time()))
+            return "new", pub
+        if row["pub"] == pub:
+            return "same", pub
+        return "changed", row["pub"]
+
+    def replace_stump_key(self, node, nick, pub, addr):
+        """Accept a changed key after the person has seen the warning."""
+        self._write("UPDATE stump_keys SET pub=?, addr=?, first_ts=? WHERE node=? AND nick=?",
+                    (pub, addr, time.time(), node, (nick or "").lower()))
 
     def last_signal(self, peer):
         """RSSI/SNR of the last packet received from this peer over a radio, if any."""

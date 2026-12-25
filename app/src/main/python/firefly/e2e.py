@@ -91,6 +91,27 @@ def key_proof(identity, challenge_hex):
     return identity.sign(("stump-key:" + challenge_hex).encode("ascii")).hex()
 
 
+def addr_for(pub_hex):
+    """The lxmf.delivery address (16 bytes, hex) of the holder of this public key."""
+    RNS = _rns()
+    return RNS.Destination.hash(_public_identity(pub_hex), "lxmf", "delivery").hex()
+
+
+def verify_key_answer(stump_pub_hex, n_hex, asked_nick, answer_nick, answer_pub_hex, sig_hex):
+    """A signed /rrc/key answer (Stump option b, settled 25 Dec): the Stump signs the UTF-8 text
+    `stump-key-of:<n>:<nick>:<pub>` with its identity. We build the text from OUR `n` and the
+    answer's nick/pub and check it against the Stump's key (the one proven in /hello). The answer's
+    nick must be the one we asked for, case-insensitive, so a signed answer about someone else can't
+    pass. -> True only when the signature is good and the nick matches."""
+    if (answer_nick or "").casefold() != (asked_nick or "").casefold():
+        return False
+    text = f"stump-key-of:{n_hex}:{answer_nick}:{answer_pub_hex}".encode("utf-8")
+    try:
+        return _public_identity(stump_pub_hex).validate(bytes.fromhex(sig_hex), text)
+    except Exception:
+        return False
+
+
 def safety_code(pub_a_hex, pub_b_hex):
     """The 16-digit code shown on both screens: order the two public keys (smaller
     hex first), join the bytes, SHA-256, take the first four 2-byte pairs, each as a
