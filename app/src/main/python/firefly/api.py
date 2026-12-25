@@ -424,6 +424,20 @@ def stump_close(key, forget=False):
     _need().close_stump(key, forget=bool(forget))
 
 
+def stump_dm_e2e(key, nick):
+    """The E2E lock status of a DM thread, for the strip at the top of the conversation: call it
+    when the thread opens. Uses the Stump's Wi-Fi session (sealing is Wi-Fi only for now); it
+    fetches and verifies the person's key and remembers it. -> JSON {state: locked|waiting|
+    not_secure|changed, code?, warn?, old_pub?}."""
+    c = _need()
+    key = c.resolve(key)
+    wifi = next((k for k in c.same_stump(key) if k.startswith("wifi:")), None)
+    sess = c.sessions.get(wifi) if wifi else c.sessions.get(key)
+    if sess is None or not hasattr(sess, "ensure_peer_key"):
+        return json.dumps({"state": "not_secure"})
+    return json.dumps(sess.ensure_peer_key(nick))
+
+
 def stump_view(key, room=None, on_wifi=None):
     c = _need()
     asked = key

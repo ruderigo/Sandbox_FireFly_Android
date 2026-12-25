@@ -495,6 +495,7 @@ class StumpSession:
         self.join_target, self.join_at = None, 0.0
         self.rooms_asked_at = 0.0           # /rooms sent, its answer not in yet (for "refreshing…")
         self.seen_remote = set()            # HTTP messages already stored: (id, time, name, text), see _seen
+        self._seen_sealed = set()           # message hashes of sealed DMs already shown (a repeat shows once)
         self.echo_wait = None               # over Wi-Fi: our line the poll hasn't handed back yet
         if carry:                           # the same Stump at a new address: what we already have
             self.seen_remote |= set(carry.get("seen") or ())
@@ -1647,6 +1648,26 @@ class StumpSession:
     def _incoming_dm(self, nick, text, ts=None, audio=None):
         nick = nick.lstrip("~")
         nick = self._thread_for_stump(nick) or nick     # the Stump answering: in its thread, not a new person
+        if e2e.is_sealed(text):
+            # A sealed DM (E2E over Wi-Fi): open it with our key and check it was signed by the key
+            # we hold for this nick. Fetch their key first if we don't have it. If we can't verify
+            # (no key, a bad signature, or a key that isn't theirs), or it repeats, don't show it.
+            row = self.store.stump_key(self.key, nick)
+            if row is None:
+                self.ensure_peer_key(nick)
+                row = self.store.stump_key(self.key, nick)
+            if row is None:
+                return
+            try:
+                opened = e2e.unseal(self.core.identity, text, from_pub_hex=row["pub"])
+            except Exception:
+                return
+            if opened["from_addr"] != row["addr"] or opened["message_hash"] in self._seen_sealed:
+                return
+            self._seen_sealed.add(opened["message_hash"])
+            text = opened["text"]
+            if opened.get("ts"):
+                ts = opened["ts"]
         if self.core.stump_blocks(self.key, nick):
             return                          # blocked here: dropped, no notification
         self.store.add_dm(self.key, nick, False, text, "received", unread=True, ts=ts, audio=audio)
