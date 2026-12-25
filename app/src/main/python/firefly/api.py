@@ -432,9 +432,9 @@ def stump_dm_e2e(key, nick):
     c = _need()
     key = c.resolve(key)
     wifi = next((k for k in c.same_stump(key) if k.startswith("wifi:")), None)
-    sess = c.sessions.get(wifi) if wifi else c.sessions.get(key)
+    sess = c.sessions.get(wifi) if wifi else None
     if sess is None or not hasattr(sess, "ensure_peer_key"):
-        return json.dumps({"state": "not_secure"})
+        return json.dumps({"state": "na"})          # not reachable over Wi-Fi: sealing doesn't apply here yet
     return json.dumps(sess.ensure_peer_key(nick))
 
 

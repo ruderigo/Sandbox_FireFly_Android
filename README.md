@@ -15,11 +15,22 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.2-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.3-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.3-beta.110: sealed Stump DMs — receiving (E2E over Wi-Fi, part 1)
+
+The start of end-to-end sealed private messages over a Stump's Wi-Fi, to the
+Stump team's format. FireFly registers a sealing key after it greets a Stump,
+fetches and verifies a person's key (signed answer, trust-on-first-use) when a
+DM opens, and **opens sealed DMs it receives** — checking the signer, showing a
+repeat once, and dropping anything it can't verify. A DM thread now shows a
+security strip: 🔒 with a 16-digit code to compare, ⏳ while the key is fetched,
+or ⚠ when it's not secure or the key changed; voice notes are marked not
+encrypted. Sending sealed DMs and the identity-profile work come next.
 
 ### 0.8.2-beta.110: Chats "+ person" button; Stumps intro dropped
 

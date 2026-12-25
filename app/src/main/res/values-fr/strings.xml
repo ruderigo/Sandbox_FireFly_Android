@@ -451,4 +451,9 @@
     <string name="stumps_tab_sub">Bûches et maillage</string>
     <string name="add_person_title">Ajouter une personne</string>
     <string name="add_person_help">Scannez son code QR, ou saisissez son adresse LXMF ci-dessous.</string>
+    <string name="e2e_locked">Chiffré de bout en bout — comparez ce code sur les deux écrans</string>
+    <string name="e2e_waiting">En attente de sa clé…</string>
+    <string name="e2e_changed">Sa clé a changé — comparez le code avant de vous y fier</string>
+    <string name="e2e_not_secure">Non sécurisé — le Stump peut lire ceci</string>
+    <string name="e2e_voice_not_secure">⚠ Les notes vocales ne sont pas encore chiffrées</string>
 </resources>

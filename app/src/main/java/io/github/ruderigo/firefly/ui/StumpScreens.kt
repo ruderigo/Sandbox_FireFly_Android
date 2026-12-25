@@ -642,14 +642,25 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                 stringResource(R.string.delete) to { deleting = true },
                 stringResource(R.string.block) to { blocking = true }))
         }
+        // E2E over Wi-Fi: the lock strip for this conversation, fetched/verified when it opens.
+        var e2e by remember(key, nick) { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(key, nick) {
+            e2e = try { withContext(Dispatchers.IO) { Engine.obj("stump_dm_e2e", key, nick) } } catch (_: Exception) { null }
+        }
+        val e2eState = e2e?.optString("state")
+        if (e2eState != null && e2eState != "na") E2eStrip(e2e!!)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
             if (msgs.isEmpty()) item { Empty(stringResource(R.string.dm_empty)) }
             items(msgs, key = { it.optLong("id") }) { m ->
                 val mine = m.optInt("outgoing") == 1
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                    if (!m.isNull("audio_mode")) VoiceBubble(m, mine, fetch = "stump_dm_audio", dm = true)
-                    else Box(Modifier.widthIn(max = 320.dp).clip(Large).background(Amber.Panel)
+                    if (!m.isNull("audio_mode")) {
+                        VoiceBubble(m, mine, fetch = "stump_dm_audio", dm = true)
+                        if (e2eState == "locked")       // voice notes aren't sealed yet: say so in a 🔒 thread
+                            Text(stringResource(R.string.e2e_voice_not_secure), modifier = Modifier.padding(top = 2.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(color = Amber.Error))
+                    } else Box(Modifier.widthIn(max = 320.dp).clip(Large).background(Amber.Panel)
                         .border(1.dp, Amber.DmBody.copy(alpha = if (mine) 0.5f else 0.25f), Large)
                         .clickable(enabled = mine && m.optString("state") == "failed") {
                             Engine.fire("stump_send_dm", key, nick, m.optString("body"))      // send it again
@@ -679,6 +690,34 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                 }
             }) {
             Engine.fire("stump_send_dm", key, nick, it)
+        }
+    }
+}
+
+
+/** The security strip at the top of a DM thread (E2E over Wi-Fi): 🔒 and the 16-digit code to
+ *  compare, ⏳ while we fetch the key, or ⚠ when it's not secure or the key changed. */
+@Composable
+private fun E2eStrip(s: JSONObject) {
+    val state = s.optString("state")
+    val glyph = when (state) { "locked" -> "🔒"; "waiting" -> "⏳"; else -> "⚠" }
+    val label = when (state) {
+        "locked" -> stringResource(R.string.e2e_locked)
+        "waiting" -> stringResource(R.string.e2e_waiting)
+        "changed" -> stringResource(R.string.e2e_changed)
+        else -> stringResource(R.string.e2e_not_secure)
+    }
+    val color = when (state) { "locked" -> Amber.Ember; "waiting" -> Amber.Muted; else -> Amber.Error }
+    Row(Modifier.fillMaxWidth().background(Amber.Panel).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(glyph, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium.copy(color = color))
+            val code = s.optString("code")
+            if (state == "locked" && code.isNotBlank())
+                Text(code, style = MaterialTheme.typography.labelMedium.copy(
+                    color = Amber.Dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
         }
     }
 }
