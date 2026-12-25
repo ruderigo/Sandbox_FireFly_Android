@@ -15,13 +15,17 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.3-beta.110** (sandbox, for Stump 1.0.0.b.110; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.3-beta.152** (sandbox, for Stump 1.0.0.b.152; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.8.3-beta.110: sealed Stump DMs — receiving (E2E over Wi-Fi, part 1)
+### 0.8.3-beta.152: sealed Stump DMs — receiving (E2E over Wi-Fi, part 1)
+
+The beta suffix jumps 110 → 152 to track the Stump: this work targets Stump
+1.0.0-beta.152.
+
 
 The start of end-to-end sealed private messages over a Stump's Wi-Fi, to the
 Stump team's format. FireFly registers a sealing key after it greets a Stump,
