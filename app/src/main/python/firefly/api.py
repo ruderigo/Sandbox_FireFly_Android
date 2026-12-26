@@ -425,7 +425,7 @@ def stump_close(key, forget=False):
 
 
 def stump_dm_e2e(key, nick):
-    """The E2E lock status of a DM thread, for the strip at the top of the conversation: call it
+    """The E2E lock status of a DM thread, for the icon by the conversation's menu: call it
     when the thread opens. Uses the Stump's Wi-Fi session (sealing is Wi-Fi only for now); it
     fetches and verifies the person's key and remembers it. -> JSON {state: locked|waiting|
     not_secure|changed, code?, warn?, old_pub?}."""
@@ -624,14 +624,17 @@ def stump_dm_audio(dm_id):
 
 
 def _reply_key(c, key):
-    """Where a private message to this Stump can go now: the LoRa side when something can
-    carry it, else a Wi-Fi side that answers (a DM opened from its notification may be on
-    LoRa with no radio attached)."""
+    """Where a private message to this Stump can go now. Automatic: its Wi-Fi side while that
+    answers, else LoRa if something can carry it. Otherwise the side the conversation is on,
+    or Wi-Fi when that's LoRa and nothing can carry it (a DM opened from its notification
+    may be on LoRa with no radio attached)."""
     key = c.resolve(key)
+    keys = c.same_stump(key)
+    wifi = next((k for k in keys if k.startswith("wifi:") and (c.store.stump_node(k) or {}).get("online")), None)
+    if c.settings.get("stump_prefer") == "auto":
+        return wifi or next((k for k in keys if k.startswith("mesh:") and c.can_reach(k[5:])), key)
     if key.startswith("mesh:") and not c.can_reach(key[5:]):
-        for k in c.same_stump(key)[1:]:
-            if k.startswith("wifi:") and (c.store.stump_node(k) or {}).get("online"):
-                return k
+        return wifi or key
     return key
 
 

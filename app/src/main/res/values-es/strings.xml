@@ -340,9 +340,10 @@
     <string name="stump_block_text">La conversación se borra, y a partir de ahora los mensajes privados de %1$s en este Tronco se ignoran en este teléfono, sin notificación. No se les avisa, y el Tronco los sigue transmitiendo: no tiene bloqueo propio. Puedes desbloquearlos en los mensajes privados de este Tronco.</string>
     <string name="stump_blocked_here">Bloqueados en este Tronco</string>
     <string name="stump_route">Mensajes de los Troncos</string>
+    <string name="stump_route_auto">Auto</string>
     <string name="stump_route_wifi">Por Wi-Fi</string>
     <string name="stump_route_lora">Por LoRa</string>
-    <string name="stump_route_help">Por dónde un Tronco te envía los mensajes privados cuando también estás en su Wi-Fi. Por Wi-Fi: en la app mientras esté conectada. Por LoRa: siempre por radio. Apareces una sola vez en ambos casos.</string>
+    <string name="stump_route_help">Auto: por Wi-Fi mientras el Tronco responda ahí (más rápido, y con su tablón y sus archivos), si no por LoRa. Por Wi-Fi: en la app mientras esté conectada. Por LoRa: el Tronco siempre te envía los tuyos por radio. Apareces una sola vez en todos los casos.</string>
     <string name="stump_rescue">Este Tronco está en un arranque de rescate tras arranques fallidos: sin radio, cadena ni plugins por ahora. El chat por Wi-Fi funciona; vuelve a la normalidad solo.</string>
     <string name="searching_now">Buscando…</string>
     <string name="connecting_rnode">Conectando…</string>
@@ -451,6 +452,7 @@
     <string name="stumps_tab_sub">Troncos y malla</string>
     <string name="add_person_title">Añadir una persona</string>
     <string name="add_person_help">Escanea su código QR, o escribe su dirección LXMF abajo.</string>
+    <string name="e2e_title">Cifrado</string>
     <string name="e2e_locked">Aún no sellado: el Tronco puede leer lo que envías. Su clave es conocida; compara este código</string>
     <string name="e2e_mine_yes">El Tronco tiene tu clave</string>
     <string name="e2e_mine_no">El Tronco aún no tiene tu clave</string>

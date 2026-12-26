@@ -170,7 +170,8 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
             Section(stringResource(R.string.sec_transport), collapsible = true, startExpanded = false) {
                 Text(stringResource(R.string.stump_route), style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.padding(top = 4.dp)) {
-                    listOf("wifi" to R.string.stump_route_wifi, "lora" to R.string.stump_route_lora).forEach { (v, label) ->
+                    listOf("auto" to R.string.stump_route_auto, "wifi" to R.string.stump_route_wifi,
+                        "lora" to R.string.stump_route_lora).forEach { (v, label) ->
                         Chip(stringResource(label), settings.optString("stump_prefer", "wifi") == v) {
                             saveSettings(JSONObject().put("stump_prefer", v))
                         }

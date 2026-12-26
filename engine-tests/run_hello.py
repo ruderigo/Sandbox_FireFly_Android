@@ -58,6 +58,23 @@ api.settings_set(json.dumps({"stump_prefer": "lora"}))
 check("route toggle: /hello again with prefer lora",
       wait(lambda: rrc.prefer.get(K) == "lora") and len([1 for _, m, _ in rrc.hello_log if m == "POST"]) > before,
       rrc.prefer)
+api.settings_set(json.dumps({"stump_prefer": "auto"}))
+check("Auto: kept, and the Stump is told wifi (it falls back to LoRa by itself)",
+      c.settings["stump_prefer"] == "auto" and wait(lambda: rrc.prefer.get(K) == "wifi"), rrc.prefer)
+
+class Route:                            # one Stump with a Wi-Fi and a LoRa side
+    def __init__(self, prefer, online, radio):
+        self.settings, self.store, self.online, self.radio = {"stump_prefer": prefer}, self, online, radio
+    def resolve(self, k): return k
+    def same_stump(self, k): return [k] + [x for x in ("wifi:a", "mesh:b") if x != k]
+    def stump_node(self, k): return {"online": self.online}
+    def can_reach(self, h): return self.radio
+for prefer, online, radio, start, want in (
+        ("auto", True, True, "mesh:b", "wifi:a"), ("auto", True, True, "wifi:a", "wifi:a"),
+        ("auto", False, True, "wifi:a", "mesh:b"), ("auto", False, False, "wifi:a", "wifi:a"),
+        ("wifi", True, True, "mesh:b", "mesh:b"), ("lora", True, False, "mesh:b", "wifi:a")):
+    got = api._reply_key(Route(prefer, online, radio), start)
+    check(f"route {prefer}, Wi-Fi {online}, radio {radio}, from {start[:4]}: {want[:4]}", got == want, got)
 api.settings_set(json.dumps({"display_name": "Rodrigo"}))
 check("a new name: /hello again with it", wait(lambda: rrc.users[K]["nick"] == "Rodrigo"), rrc.users[K]["nick"])
 check("rescue start: the node screen is told", json.loads(api.stump_radio(key)).get("mode") == "rescue")

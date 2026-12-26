@@ -340,9 +340,10 @@
     <string name="stump_block_text">The conversation is deleted, and from now on private messages from %1$s on this Stump are dropped on this phone, without a notification. They aren\'t told, and the Stump still carries them: it has no block of its own. You can unblock them in this Stump\'s private messages.</string>
     <string name="stump_blocked_here">Blocked on this Stump</string>
     <string name="stump_route">Stump messages</string>
+    <string name="stump_route_auto">Auto</string>
     <string name="stump_route_wifi">Over Wi-Fi</string>
     <string name="stump_route_lora">Over LoRa</string>
-    <string name="stump_route_help">Where a Stump sends your private messages while you\'re on its Wi-Fi too. Over Wi-Fi: in the app while it\'s connected there. Over LoRa: always by radio. You\'re listed once either way.</string>
+    <string name="stump_route_help">Auto: over Wi-Fi while the Stump answers there (faster, and its billboard and files are there too), else over LoRa. Over Wi-Fi: in the app while it\'s connected there. Over LoRa: the Stump always sends yours by radio. You\'re listed once either way.</string>
     <string name="stump_rescue">This Stump is in a rescue start after failed starts: no radio, chain or plugins for now. Chat over Wi-Fi works; it returns to normal by itself.</string>
     <string name="searching_now">Searching…</string>
     <string name="connecting_rnode">Connecting…</string>
@@ -451,6 +452,7 @@
     <string name="stumps_tab_sub">Stumps &amp; Mesh</string>
     <string name="add_person_title">Add a person</string>
     <string name="add_person_help">Scan their QR code, or type their LXMF address below.</string>
+    <string name="e2e_title">Encryption</string>
     <string name="e2e_locked">Not sealed yet: the Stump can read what you send. Their key is known; compare this code</string>
     <string name="e2e_mine_yes">The Stump has your key</string>
     <string name="e2e_mine_no">The Stump doesn\'t have your key yet</string>

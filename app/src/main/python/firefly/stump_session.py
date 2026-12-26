@@ -1132,7 +1132,9 @@ class StumpSession:
     def _hello_exchange(self):
         self._verify_set("verifying")
         name = stump.clean_nick(self.core.settings["display_name"])
-        prefer = self.core.settings.get("stump_prefer", "wifi")
+        # The Stump knows "wifi" and "lora"; its "wifi" already falls back to LoRa when we leave its
+        # Wi-Fi, so Automatic is "wifi" there. What we send is routed by api._reply_key.
+        prefer = "lora" if self.core.settings.get("stump_prefer") == "lora" else "wifi"
         known = (self.store.stump_node(self.key) or {}).get("lxmf")
         try:
             outcome, a = self.pipe.hello(self.core.identity, name, prefer, known)

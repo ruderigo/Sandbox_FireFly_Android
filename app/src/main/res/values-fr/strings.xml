@@ -340,9 +340,10 @@
     <string name="stump_block_text">La conversation est supprimée, et désormais les messages privés de %1$s sur cette Bûche sont ignorés sur ce téléphone, sans notification. Ils n\'en sont pas informés, et la Bûche les transmet toujours : elle n\'a pas de blocage à elle. Vous pouvez les débloquer dans les messages privés de cette Bûche.</string>
     <string name="stump_blocked_here">Bloqués sur cette Bûche</string>
     <string name="stump_route">Messages des Bûches</string>
+    <string name="stump_route_auto">Auto</string>
     <string name="stump_route_wifi">Par Wi-Fi</string>
     <string name="stump_route_lora">Par LoRa</string>
-    <string name="stump_route_help">Par où une Bûche envoie vos messages privés quand vous êtes aussi sur son Wi-Fi. Par Wi-Fi : dans l\'appli tant qu\'elle y est connectée. Par LoRa : toujours par la radio. Vous n\'êtes listé qu\'une fois dans les deux cas.</string>
+    <string name="stump_route_help">Auto : par Wi-Fi tant que la Bûche y répond (plus rapide, avec aussi son babillard et ses fichiers), sinon par LoRa. Par Wi-Fi : dans l\'appli tant qu\'elle y est connectée. Par LoRa : la Bûche vous envoie toujours les vôtres par la radio. Vous n\'êtes listé qu\'une fois dans tous les cas.</string>
     <string name="stump_rescue">Cette Bûche est en démarrage de secours après des échecs : pas de radio, de chaîne ni de plugins pour l\'instant. La discussion par Wi-Fi fonctionne ; elle revient à la normale d\'elle-même.</string>
     <string name="searching_now">Recherche…</string>
     <string name="connecting_rnode">Connexion…</string>
@@ -451,6 +452,7 @@
     <string name="stumps_tab_sub">Bûches et maillage</string>
     <string name="add_person_title">Ajouter une personne</string>
     <string name="add_person_help">Scannez son code QR, ou saisissez son adresse LXMF ci-dessous.</string>
+    <string name="e2e_title">Chiffrement</string>
     <string name="e2e_locked">Pas encore scellé : la Bûche peut lire ce que vous envoyez. Leur clé est connue ; comparez ce code</string>
     <string name="e2e_mine_yes">La Bûche a votre clé</string>
     <string name="e2e_mine_no">La Bûche n\'a pas encore votre clé</string>

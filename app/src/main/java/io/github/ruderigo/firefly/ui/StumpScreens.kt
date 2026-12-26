@@ -637,12 +637,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
         if (blocking) ConfirmStumpBlock(nick, onDismiss = { blocking = false }) {
             Engine.fire("stump_block_nick", key, nick); blocking = false; back()
         }
-        TopBar(nick, stringResource(R.string.dm_via, node.nameText()), back) {
-            OverflowMenu(listOf(
-                stringResource(R.string.delete) to { deleting = true },
-                stringResource(R.string.block) to { blocking = true }))
-        }
-        // E2E over Wi-Fi: the lock strip for this conversation, fetched/verified when it opens.
+        // E2E over Wi-Fi: this conversation's status, by the ⋯ menu; keys fetched/verified when it opens.
         var e2e by remember(key, nick) { mutableStateOf<JSONObject?>(null) }
         LaunchedEffect(key, nick) {
             // Asked again while it's open: soon until both keys are in place, then now and then.
@@ -656,7 +651,12 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
             }
         }
         val e2eState = e2e?.optString("state")
-        if (e2eState != null && e2eState != "na") E2eStrip(e2e!!)
+        TopBar(nick, stringResource(R.string.dm_via, node.nameText()), back) {
+            if (e2eState != null && e2eState != "na") E2eIcon(e2e!!)
+            OverflowMenu(listOf(
+                stringResource(R.string.delete) to { deleting = true },
+                stringResource(R.string.block) to { blocking = true }))
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
             if (msgs.isEmpty()) item { Empty(stringResource(R.string.dm_empty)) }
             items(msgs, key = { it.optLong("id") }) { m ->
@@ -706,34 +706,45 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
 /** The security strip at the top of a DM thread (E2E over Wi-Fi): 🔒 and the 16-digit code to
  *  compare, ⏳ while we fetch the key, or ⚠ when it's not secure or the key changed. */
 @Composable
-private fun E2eStrip(s: JSONObject) {
+private fun E2eIcon(s: JSONObject) {
+    var open by remember { mutableStateOf(false) }
     val state = s.optString("state")
     // "locked" = both keys known. No 🔒 until what we SEND is sealed too (send_dm is still plain).
-    val glyph = when (state) { "waiting" -> "⏳"; else -> "⚠" }
-    val label = when (state) {
-        "locked" -> stringResource(R.string.e2e_locked)
-        "waiting" -> stringResource(R.string.e2e_waiting)
-        "changed" -> stringResource(R.string.e2e_changed)
-        else -> stringResource(R.string.e2e_not_secure)
-    }
-    val color = when (state) { "waiting" -> Amber.Muted; else -> Amber.Error }
-    Row(Modifier.fillMaxWidth().background(Amber.Panel).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(glyph, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelMedium.copy(color = color))
-            val code = s.optString("code")
-            if (state == "locked" && code.isNotBlank())
-                Text(code, style = MaterialTheme.typography.labelMedium.copy(
-                    color = Amber.Dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
-            // Our own key: without it on the Stump, the other side shows "not secure".
-            val why = s.optString("mine_why")
-            Text(if (s.optBoolean("mine")) stringResource(R.string.e2e_mine_yes)
-                 else stringResource(R.string.e2e_mine_no) + (if (why.isNotBlank()) " ($why)" else ""),
-                style = MaterialTheme.typography.labelSmall.copy(color = if (s.optBoolean("mine")) Amber.Dim else Amber.Error))
-        }
-    }
+    val glyph = if (state == "waiting") "⏳" else "⚠"
+    val color = when (state) { "waiting" -> Amber.Muted; "locked" -> Amber.Ember; else -> Amber.Error }
+    val title = stringResource(R.string.e2e_title)
+    Text(glyph, style = MaterialTheme.typography.titleLarge.copy(color = color),
+        modifier = Modifier.clip(Small).clickable(onClickLabel = title) { open = true }
+            .padding(horizontal = 10.dp, vertical = 4.dp))
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false }, containerColor = Amber.Panel, shape = Large,
+        title = { Text("$glyph  $title", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                Text(stringResource(when (state) {
+                    "locked" -> R.string.e2e_locked
+                    "waiting" -> R.string.e2e_waiting
+                    "changed" -> R.string.e2e_changed
+                    else -> R.string.e2e_not_secure
+                }), style = MaterialTheme.typography.bodyMedium)
+                val code = s.optString("code")
+                if (state == "locked" && code.isNotBlank()) SelectionContainer {
+                    Text(code, modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium.copy(
+                        color = Amber.Ember, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                }
+                // Our own key: without it on the Stump, the other side shows "not secure".
+                val mine = s.optBoolean("mine")
+                val why = s.optString("mine_why")
+                Text(if (mine) stringResource(R.string.e2e_mine_yes)
+                     else stringResource(R.string.e2e_mine_no) + (if (why.isNotBlank()) " ($why)" else ""),
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(color = if (mine) Amber.Muted else Amber.Error))
+            }
+        },
+        confirmButton = {
+            Text(stringResource(R.string.close), modifier = Modifier.clip(Small).clickable { open = false }.padding(10.dp),
+                style = MaterialTheme.typography.labelLarge.copy(color = Amber.Ember))
+        })
 }
 
 
