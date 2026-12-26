@@ -1793,6 +1793,8 @@ class StumpSession:
             text = opened["text"]
             if opened.get("ts"):
                 ts = opened["ts"]
+                if self.store.has_dm(self.core.same_stump(self.key), nick, text, ts):
+                    return                  # shown before the app restarted: the Stump still has it
         if self.core.stump_blocks(self.key, nick):
             return                          # blocked here: dropped, no notification
         self.store.add_dm(self.key, nick, False, text, "received", unread=True, ts=ts, audio=audio)

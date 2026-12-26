@@ -69,6 +69,12 @@ time.sleep(2)
 check("a repeat of the same sealed DM is shown once",
       dm_bodies().count("salut appy, au parc?") == 1, dm_bodies())
 
+# the app restarted: nothing remembered in memory, and the Stump hands everything back
+sess = c.sessions[key]
+sess._seen_sealed.clear(); sess.seen_remote.clear(); sess.pipe.since = 0
+time.sleep(5)
+check("...still once after the app restarts", dm_bodies().count("salut appy, au parc?") == 1, dm_bodies())
+
 # sealed to us but signed by someone else, claimed to be from bob -> dropped
 carol = RNS.Identity()
 carol_addr = RNS.Destination.hash(carol, "lxmf", "delivery").hex()

@@ -471,6 +471,12 @@ class Store:
              _voice_ms(audio_mode, audio_bytes)))
         return cur.lastrowid
 
+    def has_dm(self, node, nick, body, ts):
+        """Is this received message stored already? (A sealed one carries its writer's exact time.)"""
+        nodes, q = self._nodes(node)
+        return bool(self._read(f"SELECT 1 FROM stump_dms WHERE node IN ({q}) AND nick=? AND outgoing=0"
+                               " AND body=? AND ts=? LIMIT 1", (*nodes, nick, body, ts)))
+
     def dm_audio(self, dm_id):
         with self.lock:
             row = self.db.execute("SELECT audio_mode, audio FROM stump_dms WHERE id=?", (dm_id,)).fetchone()
