@@ -84,6 +84,10 @@ jobs:
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_e2e_recv.py
 
+      - name: E2E over Wi-Fi — sending sealed DMs
+        timeout-minutes: 4
+        run: bash engine-tests/ci_run.sh run_e2e_send.py
+
       - name: E2E over Wi-Fi — key registration self-heals after a failed first attempt
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_e2e_selfheal.py

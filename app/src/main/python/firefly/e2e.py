@@ -17,6 +17,7 @@ browsers don't read that. RNS is imported lazily so this module loads anywhere.
 import base64
 
 PREFIX = "e2e1:"
+MAX_SEALED = 1900       # what a Stump takes, sealed
 _MAX_SEALED = 1900          # the Stump's limit once sealed (memo); 400 chars typed
 
 

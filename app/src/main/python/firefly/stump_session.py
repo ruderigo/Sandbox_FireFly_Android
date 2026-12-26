@@ -195,6 +195,11 @@ class WifiPipe:
             self.outq.put(line)
         return None
 
+    def send_dm(self, nick, text, dm_id, ts):
+        """A private message: sealed just before it leaves, when we have the person's key."""
+        self.outq.put(("dm", nick, text, dm_id, ts))
+        return None
+
     def send_voice(self, nick, mode, data):
         self.outq.put(("voice", nick, int(mode), bytes(data)))
         return None
@@ -278,7 +283,12 @@ class WifiPipe:
 
     def _send_one(self, line):
         item = line                             # as queued: resent as is if the Stump moved
-        if isinstance(line, tuple):             # ("voice", nick, mode, frames)
+        dm_id = sealed = None
+        if isinstance(line, tuple) and line[0] == "dm":     # ("dm", nick, text, dm_id, ts)
+            _, nick, text, dm_id, ts = line
+            line = f"/msg {nick} {text}"        # (what our own bookkeeping goes by; sealed below)
+            path, body_bytes, ctype = "/rrc/send", line.encode("utf-8"), "text/plain; charset=utf-8"
+        elif isinstance(line, tuple):           # ("voice", nick, mode, frames)
             _, nick, mode, data = line
             line = f"/msg {nick} {voice_label(mode, data)}"
             path = f"/rrc/voice?to={urllib.parse.quote(nick, safe='')}&mode={mode}"
@@ -290,6 +300,16 @@ class WifiPipe:
             self.session.on_http_error("not sent: FireFly couldn't introduce itself to this Stump (/auth, /nick)",
                                        sent=line, unsent=True)
             return
+        if dm_id is not None:
+            try:
+                sealed, copy, refused = self.session.seal_dm(nick, text, ts)
+            except Exception as ex:
+                sealed, copy, refused = None, None, f"couldn't be sealed ({ex})"[:160]
+            if refused:                         # never sent unsealed instead
+                self.session.dm_failed(dm_id, f"not sent: {refused}")
+                return
+            if sealed:                          # the second line: our own copy, which the Stump keeps
+                body_bytes = f"/msg {nick} {sealed}\n{copy}".encode("utf-8")
         try:
             status, body = self._call("POST", path, body_bytes, content_type=ctype)
             if status == 200 and not greeting_line and b'"hello_required"' in body:
@@ -308,7 +328,13 @@ class WifiPipe:
                     self.session.on_http_error("not sent: this Stump wants FireFly to introduce itself first; "
                                                "tap Verify me, then send again", sent=line, unsent=True)
                 else:
-                    self.session.on_http_replies(data.get("replies") or [], data.get("room"), sent=line,
+                    replies = data.get("replies") or []
+                    if sealed:                  # it confirms with the sealed text: that's this message
+                        left = [r for r in replies if not str(r).endswith(sealed)]
+                        if len(left) < len(replies):
+                            self.session.dm_delivered(dm_id)
+                        replies = left
+                    self.session.on_http_replies(replies, data.get("room"), sent=line,
                                                  hello=data.get("hello"))
             elif status == 404:
                 self.session.on_http_error("chat is not offered on this node")
@@ -513,6 +539,7 @@ class StumpSession:
         self.join_target, self.join_at = None, 0.0
         self.rooms_asked_at = 0.0           # /rooms sent, its answer not in yet (for "refreshing…")
         self.seen_remote = set()            # HTTP messages already stored: (id, time, name, text), see _seen
+        self._unopened = {}                 # nick -> sealed DMs under a key we haven't taken yet
         self._seen_sealed = set()           # message hashes of sealed DMs already shown (a repeat shows once)
         self.echo_wait = None               # over Wi-Fi: our line the poll hasn't handed back yet
         if carry:                           # the same Stump at a new address: what we already have
@@ -850,12 +877,60 @@ class StumpSession:
         nick, text = nick.strip().lstrip("~"), text.strip()
         if not nick or not text:
             return None
-        dm_id = self.store.add_dm(self.key, nick, True, text, "pending")
-        self.last_sent = {"kind": "dm", "id": dm_id, "text": text, "at": time.time()}
-        msg_id = self.pipe.send(f"/msg {nick} {text}")
+        ts = time.time()
+        dm_id = self.store.add_dm(self.key, nick, True, text, "pending", ts=ts)
+        self.last_sent = {"kind": "dm", "id": dm_id, "text": text, "at": ts}
+        if hasattr(self.pipe, "send_dm"):
+            msg_id = self.pipe.send_dm(nick, text, dm_id, ts)       # Wi-Fi: sealed on its way out
+        else:
+            msg_id = self.pipe.send(f"/msg {nick} {text}")
         if msg_id:
             self.store.update_dm(dm_id, msg_id=msg_id)
         return dm_id
+
+    def seal_dm(self, nick, text, ts):
+        """-> (sealed, our own sealed copy, None), (None, None, None) when this person has no key
+        (it goes as is, and the conversation says so), or (None, None, why it mustn't go)."""
+        for _ in range(12):                     # their Stump may still be asked for the key
+            st = self.ensure_peer_key(nick)
+            if st["state"] != "waiting":
+                break
+            time.sleep(1.5)
+        if st["state"] == "changed":
+            return None, None, "their key changed. Tap the ⚠ at the top, compare the code, then send again"
+        if st.get("warn"):
+            return None, None, st["warn"]
+        if st["state"] == "waiting" and not st.get("asking"):
+            return None, None, "couldn't ask the Stump for their key; tap to send again"
+        if st["state"] != "locked":
+            return None, None, None
+        me, mine = self.core.identity, self.core.identity.get_public_key().hex()
+        sealed = e2e.seal(me, st["pub"], e2e.addr_for(st["pub"]), self.core.address, text, ts)
+        if len(sealed) > e2e.MAX_SEALED:
+            return None, None, "too long to seal: make it shorter"
+        return sealed, e2e.seal(me, mine, self.core.address, self.core.address, text, ts), None
+
+    @_while_open
+    def dm_delivered(self, dm_id):
+        self.store.update_dm(dm_id, state="delivered")
+
+    @_while_open
+    def dm_failed(self, dm_id, why):
+        self.store.update_dm(dm_id, state="failed", reason=why)
+
+    def trust_key(self, nick, pub):
+        """The person compared the code and takes this new key: the one they were shown, no other.
+        What came sealed with it meanwhile is opened now."""
+        nick = (nick or "").lstrip("~")
+        self.store.replace_stump_key(self.key, nick, pub, e2e.addr_for(pub))
+        for who, text, ts in self._unopened.pop(nick.lower(), []):
+            self._incoming_dm(who, text, ts=ts)
+
+    def _keep_unopened(self, nick, text, ts):
+        """Sealed with a key that isn't the one we hold: not shown, kept until the new key is taken."""
+        box = self._unopened.setdefault(nick.lower(), [])
+        if len(box) < 20 and len(self._unopened) <= 50:
+            box.append((nick, text, ts))
 
     # ---------------------------------------------------------------- E2E over Wi-Fi: keys
     def register_key_soon(self):
@@ -911,7 +986,7 @@ class StumpSession:
         if not pub:                                     # 404: the Stump has no key for them
             if held:
                 return {"state": "locked", "code": self._safety_code(held["pub"]), "pub": held["pub"]}
-            return {"state": "waiting" if ans.get("asking") else "not_secure"}
+            return {"state": "waiting", "asking": True} if ans.get("asking") else {"state": "not_secure"}
         if ans.get("sig"):                              # a signing Stump: the answer must check out
             if not self.stump_pub or not e2e.verify_key_answer(
                     self.stump_pub, n, nick, ans.get("nick", ""), pub, ans["sig"]):
@@ -1342,6 +1417,8 @@ class StumpSession:
         for d in data.get("dms") or []:
             if self._seen(d):
                 continue
+            if d.get("to"):
+                continue                    # our own copy of one we sent: this phone has it already
             audio = None
             voice = d.get("voice")
             if isinstance(voice, dict) and hasattr(self.pipe, "fetch_voice"):
@@ -1708,6 +1785,7 @@ class StumpSession:
             try:
                 opened = e2e.unseal(self.core.identity, text, from_pub_hex=row["pub"])
             except Exception:
+                self._keep_unopened(nick, text, ts)
                 return
             if opened["from_addr"] != row["addr"] or opened["message_hash"] in self._seen_sealed:
                 return

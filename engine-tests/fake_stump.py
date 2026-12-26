@@ -222,6 +222,9 @@ class FakeRRC:
             if not line.startswith("/"):
                 self._post(room, me, line[:400])
                 return [], None
+            copy = None
+            if low.startswith("/msg ") and "\ne2e1:" in line:       # a sealed DM's second line: the sender's copy
+                line, _, copy = line.partition("\n")
             cmd, _, rest = line.partition(" ")
             cmd = cmd.lower()
             if cmd == "/auth":
@@ -275,6 +278,9 @@ class FakeRRC:
                     return [f"⊖ {to.lstrip('~')}"], None
                 self.inbox.setdefault(k, []).append(
                     {"id": self._id(), "ts": time.time(), "nick": me, "body": text, "kind": "dm"})
+                if copy:
+                    self.inbox.setdefault(key, []).append({"id": self._id(), "ts": time.time(), "nick": me,
+                        "body": copy, "kind": "dm", "to": self.users[k]["nick"], "s": True})
                 return [f"[DM] <{me}>: {text}"], None
             if cmd == "/nick":
                 self.nick_chosen.add(key)

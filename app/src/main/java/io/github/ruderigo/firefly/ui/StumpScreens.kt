@@ -639,20 +639,24 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
         }
         // E2E over Wi-Fi: this conversation's status, by the ⋯ menu; keys fetched/verified when it opens.
         var e2e by remember(key, nick) { mutableStateOf<JSONObject?>(null) }
-        LaunchedEffect(key, nick) {
+        val route = node.optJSONObject("reach")?.optString("state")     // Wi-Fi or LoRa now: the status follows it
+        var trusted by remember(key, nick) { mutableStateOf(0) }
+        LaunchedEffect(key, nick, route, trusted) {
             // Asked again while it's open: soon until both keys are in place, then now and then.
             while (true) {
                 try { e2e = withContext(Dispatchers.IO) { Engine.obj("stump_dm_e2e", key, nick) } }
                 catch (c: kotlinx.coroutines.CancellationException) { throw c }
                 catch (_: Exception) { }
-                val ready = e2e?.let { it.optString("state") in listOf("locked", "na") &&
-                    (it.optString("state") == "na" || it.optBoolean("mine")) } == true
+                val ready = e2e?.let { it.optString("state") in listOf("locked", "na", "lora") &&
+                    (it.optString("state") != "locked" || it.optBoolean("mine")) } == true
                 delay(if (ready) 30_000L else 4_000L)
             }
         }
         val e2eState = e2e?.optString("state")
         TopBar(nick, stringResource(R.string.dm_via, node.nameText()), back) {
-            if (e2eState != null && e2eState != "na") E2eIcon(e2e!!)
+            if (e2eState != null && e2eState != "na") E2eIcon(e2e!!) { pub ->
+                withContext(Dispatchers.IO) { Engine.call("stump_dm_trust", key, nick, pub) }; trusted++
+            }
             OverflowMenu(listOf(
                 stringResource(R.string.delete) to { deleting = true },
                 stringResource(R.string.block) to { blocking = true }))
@@ -706,12 +710,14 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
 /** The security strip at the top of a DM thread (E2E over Wi-Fi): 🔒 and the 16-digit code to
  *  compare, ⏳ while we fetch the key, or ⚠ when it's not secure or the key changed. */
 @Composable
-private fun E2eIcon(s: JSONObject) {
+private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
+    val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     val state = s.optString("state")
-    // "locked" = both keys known. No 🔒 until what we SEND is sealed too (send_dm is still plain).
-    val glyph = if (state == "waiting") "⏳" else "⚠"
-    val color = when (state) { "waiting" -> Amber.Muted; "locked" -> Amber.Ember; else -> Amber.Error }
+    val mine = s.optBoolean("mine")
+    // 🔒 only when both ways are sealed: we have their key, and the Stump gives them ours.
+    val glyph = when { state == "waiting" -> "⏳"; state == "locked" && mine -> "🔒"; else -> "⚠" }
+    val color = when (state) { "waiting" -> Amber.Muted; "locked", "lora" -> Amber.Ember; else -> Amber.Error }
     val title = stringResource(R.string.e2e_title)
     Text(glyph, style = MaterialTheme.typography.titleLarge.copy(color = color),
         modifier = Modifier.clip(Small).clickable(onClickLabel = title) { open = true }
@@ -725,17 +731,17 @@ private fun E2eIcon(s: JSONObject) {
                     "locked" -> R.string.e2e_locked
                     "waiting" -> R.string.e2e_waiting
                     "changed" -> R.string.e2e_changed
+                    "lora" -> R.string.e2e_lora
                     else -> R.string.e2e_not_secure
                 }), style = MaterialTheme.typography.bodyMedium)
                 val code = s.optString("code")
-                if (state == "locked" && code.isNotBlank()) SelectionContainer {
+                if (state in listOf("locked", "changed") && code.isNotBlank()) SelectionContainer {
                     Text(code, modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium.copy(
                         color = Amber.Ember, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                 }
                 // Our own key: without it on the Stump, the other side shows "not secure".
-                val mine = s.optBoolean("mine")
                 val why = s.optString("mine_why")
-                Text(if (mine) stringResource(R.string.e2e_mine_yes)
+                if (state != "lora") Text(if (mine) stringResource(R.string.e2e_mine_yes)
                      else stringResource(R.string.e2e_mine_no) + (if (why.isNotBlank()) " ($why)" else ""),
                     modifier = Modifier.padding(top = 12.dp),
                     style = MaterialTheme.typography.bodySmall.copy(color = if (mine) Amber.Muted else Amber.Error))
@@ -744,6 +750,13 @@ private fun E2eIcon(s: JSONObject) {
         confirmButton = {
             Text(stringResource(R.string.close), modifier = Modifier.clip(Small).clickable { open = false }.padding(10.dp),
                 style = MaterialTheme.typography.labelLarge.copy(color = Amber.Ember))
+        },
+        dismissButton = {
+            val pub = s.optString("new_pub")
+            if (state == "changed" && pub.isNotBlank())
+                Text(stringResource(R.string.e2e_trust), modifier = Modifier.clip(Small)
+                    .clickable { open = false; scope.launch { onTrust(pub) } }.padding(10.dp),
+                    style = MaterialTheme.typography.labelLarge.copy(color = Amber.Error))
         })
 }
 

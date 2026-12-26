@@ -425,20 +425,29 @@ def stump_close(key, forget=False):
 
 
 def stump_dm_e2e(key, nick):
-    """The E2E lock status of a DM thread, for the icon by the conversation's menu: call it
-    when the thread opens. Uses the Stump's Wi-Fi session (sealing is Wi-Fi only for now); it
-    fetches and verifies the person's key and remembers it. -> JSON {state: locked|waiting|
-    not_secure|changed, code?, warn?, old_pub?}."""
+    """The encryption status of a private conversation, for the icon by its menu. It follows the
+    way a message would go now: sealing is for the Stump's Wi-Fi only, for now. Fetches, checks
+    and remembers the person's key. -> JSON {state: locked|waiting|not_secure|changed|lora|na,
+    code?, new_pub?, warn?, mine, mine_why}."""
     c = _need()
-    key = c.resolve(key)
-    wifi = next((k for k in c.same_stump(key) if k.startswith("wifi:")), None)
-    sess = c.sessions.get(wifi) if wifi else None
+    route = _reply_key(c, key)
+    if route.startswith("mesh:"):
+        return json.dumps({"state": "lora"})
+    sess = c.sessions.get(route)
     if sess is None or not hasattr(sess, "ensure_peer_key"):
-        return json.dumps({"state": "na"})          # not reachable over Wi-Fi: sealing doesn't apply here yet
+        return json.dumps({"state": "na"})
     st = sess.ensure_peer_key(nick)
     st["mine"] = bool(sess.e2e_registered)          # does the Stump have OUR key? (others need it to seal to us)
     st["mine_why"] = getattr(sess.pipe, "key_note", "")
     return json.dumps(st)
+
+
+def stump_dm_trust(key, nick, pub):
+    """Take someone's new key, after comparing the code (`pub`: the one shown with it)."""
+    c = _need()
+    sess = c.sessions.get(_reply_key(c, key))
+    if sess is not None and hasattr(sess, "trust_key"):
+        sess.trust_key(nick, str(pub))
 
 
 def stump_view(key, room=None, on_wifi=None):
