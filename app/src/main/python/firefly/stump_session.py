@@ -205,19 +205,33 @@ class WifiPipe:
 
     def register_key(self, identity):
         """Give the Stump our sealing key, with its proof (E2E memo step 2): GET a challenge,
-        sign `stump-key:`+challenge, POST `<pub> <sig>`. -> True once the Stump holds it."""
+        sign `stump-key:`+challenge, POST `<pub> <sig>`. -> True once the Stump holds it.
+        Logged at NOTICE at each step: a bench that stays "not secure" shows where it stops."""
         try:
             status, raw = self._call("GET", "/rrc/key?me=1", timeout_ms=8000)
             if status != 200:
+                RNS.log(f"Stump E2E {self.base}: challenge GET gave {status}, not 200", RNS.LOG_NOTICE)
                 return False
             challenge = json.loads(raw.decode("utf-8") or "{}").get("challenge")
             if not challenge:
+                RNS.log(f"Stump E2E {self.base}: no challenge in {raw[:80]!r}", RNS.LOG_NOTICE)
                 return False
             body = f"{identity.get_public_key().hex()} {e2e.key_proof(identity, challenge)}".encode("ascii")
             status, raw = self._call("POST", "/rrc/key", body, timeout_ms=8000)
-            return status == 200 and b'"ok"' in raw
+            ok = False
+            if status == 200:
+                try:
+                    ok = bool(json.loads(raw.decode("utf-8") or "{}").get("ok"))
+                except Exception:
+                    ok = b'"ok":true' in raw.replace(b" ", b"")
+            if not ok:
+                RNS.log(f"Stump E2E {self.base}: key POST gave {status} {raw[:80]!r} "
+                        f"(the Stump rejected the proof)", RNS.LOG_NOTICE)
+            else:
+                RNS.log(f"Stump E2E {self.base}: sealing key registered", RNS.LOG_NOTICE)
+            return ok
         except Exception as ex:
-            RNS.log(f"Stump key register {self.base} failed: {ex}", RNS.LOG_DEBUG)
+            RNS.log(f"Stump key register {self.base} failed: {ex}", RNS.LOG_NOTICE)
             return False
 
     def fetch_key(self, nick):
@@ -518,6 +532,7 @@ class StumpSession:
         self.hello_v2 = False               # this Stump speaks /hello (beta.32)
         self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
         self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
+        self._e2e_registering = False       # a registration attempt is in flight (don't pile up threads)
         # The billboard over LoRa (Stump 1.0.0-beta.38): asked with /board, read from its answer.
         self.board_lora = {"state": "idle", "q": "", "posts": [], "items": {}, "at": 0.0,
                            "item": None, "post": {"state": "idle"}}
@@ -837,15 +852,29 @@ class StumpSession:
         return dm_id
 
     # ---------------------------------------------------------------- E2E over Wi-Fi: keys
-    def _register_key(self):
-        """Give this Stump our sealing key (Wi-Fi only). Retried on the next greeting, and when a
-        poll says the Stump forgot it (e2e: false, after it restarted)."""
+    def register_key_soon(self):
+        """Register our sealing key in the background, unless an attempt is already running.
+        Safe to call on every poll that shows e2e:false -- the guard keeps it to one at a time."""
         if self.pipe.kind != WIFI or not hasattr(self.pipe, "register_key"):
             return
+        if self._e2e_registering:
+            return
+        self._e2e_registering = True
+        threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
+
+    def _register_key(self):
+        """Give this Stump our sealing key (Wi-Fi only). Self-healing: `register_key_soon` calls it
+        on connect and again whenever a poll reports e2e:false (a failed first try or a Stump
+        restart), so a single transient miss no longer leaves the thread stuck at "not secure"."""
         try:
-            self.e2e_registered = self.pipe.register_key(self.core.identity)
-        except Exception:
-            self.e2e_registered = False
+            if self.pipe.kind != WIFI or not hasattr(self.pipe, "register_key"):
+                return
+            try:
+                self.e2e_registered = self.pipe.register_key(self.core.identity)
+            except Exception:
+                self.e2e_registered = False
+        finally:
+            self._e2e_registering = False
 
     def _safety_code(self, their_pub):
         try:
@@ -1111,9 +1140,9 @@ class StumpSession:
             self._hello_done()
             self._verify_set("ok")
             # Register our sealing key for E2E (separate from /hello's proof): the Stump lists it
-            # so people on this Stump can seal to us.
+            # so people on this Stump can seal to us. The poll's e2e flag drives retries from here.
             self.e2e_registered = False
-            threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
+            self.register_key_soon()
             if outcome == "name":               # greeted, but under another name: say why
                 self.store.add_line(self.key, self.room, "reply", str(a.get("message") or
                                     f"the name {name} is someone else's on this Stump: choose another in Settings"))
@@ -1230,10 +1259,14 @@ class StumpSession:
             self._hello_done()
         elif data.get("hello") is None:
             self._hello_not_asked()
-        if self.pipe.kind == WIFI and data.get("e2e") is False and self.e2e_registered:
-            # The Stump forgot our sealing key (it restarted): register it again (E2E memo step 2).
+        if self.pipe.kind == WIFI and data.get("e2e") is False:
+            # The Stump has no sealing key for us: a first try that missed, or it restarted and
+            # forgot. The poll is the source of truth, so re-register until it sticks (the guard in
+            # register_key_soon keeps this to one attempt at a time, not one per 2 s poll).
             self.e2e_registered = False
-            threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
+            self.register_key_soon()
+        elif self.pipe.kind == WIFI and data.get("e2e") is True:
+            self.e2e_registered = True
         fields = {}
         if data.get("room") and data["room"] != self.room:
             self.room = data["room"]

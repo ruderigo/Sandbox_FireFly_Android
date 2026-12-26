@@ -84,6 +84,10 @@ jobs:
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_e2e_recv.py
 
+      - name: E2E over Wi-Fi — key registration self-heals after a failed first attempt
+        timeout-minutes: 3
+        run: bash engine-tests/ci_run.sh run_e2e_selfheal.py
+
       - name: Packed text (more of a chat line in each LoRa packet)
         timeout-minutes: 2
         run: bash engine-tests/ci_run.sh run_packed_text.py

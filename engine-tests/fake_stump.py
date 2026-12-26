@@ -77,6 +77,7 @@ class FakeRRC:
         self.key_registered = {}        # http key -> the pub it registered (poll's "e2e" field)
         self.sign_key_answers = True    # False simulates an older Stump that doesn't sign answers
         self.key_answer_nick = None     # override the nick in an answer (to test the nick-match check)
+        self.fail_next_registers = 0    # >0: reject that many register POSTs (a transient first miss)
 
     def enable_hello(self):
         import RNS
@@ -122,6 +123,9 @@ class FakeRRC:
     def key_register(self, key, pub, sig):
         import RNS
         ch = self.key_challenges.pop(key, None)
+        if self.fail_next_registers > 0:        # simulate a transient miss: valid request, dropped
+            self.fail_next_registers -= 1
+            return 503, {"error": "busy"}
         if not ch:
             return 400, {"error": "no challenge"}
         try:
