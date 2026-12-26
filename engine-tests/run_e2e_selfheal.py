@@ -58,8 +58,9 @@ check("...the forced failure really was consumed", rrc.fail_next_registers == 0)
 rrc.key_registered.pop(K, None)                     # the Stump forgot it (restart)
 rrc.fail_next_registers = 2                          # the next two retries miss, too
 check("recovers even when several retries miss in a row",
-      wait(lambda: K in rrc.key_registered, secs=30), "keeps retrying until the poll flag sticks")
-check("...no attempt is left hanging", c.sessions[key]._e2e_registering is False)
+      wait(lambda: K in rrc.key_registered, secs=60), "keeps retrying until the poll flag sticks")
+check("...no attempt is left hanging", wait(lambda: c.sessions[key]._e2e_registering is False))
+check("...and a success clears the wait between tries", c.sessions[key]._e2e_misses == 0)
 
 print(("ALL E2E-SELFHEAL TESTS PASSED" if fails == 0 else f"{fails} E2E-SELFHEAL TEST(S) FAILED"))
 sys.exit(1 if fails else 0)

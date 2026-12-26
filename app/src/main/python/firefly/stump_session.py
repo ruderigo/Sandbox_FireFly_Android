@@ -533,6 +533,8 @@ class StumpSession:
         self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
         self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
         self._e2e_registering = False       # a registration attempt is in flight (don't pile up threads)
+        self._e2e_misses = 0                # failed attempts in a row, and when the next may start
+        self._e2e_next_try = 0.0
         # The billboard over LoRa (Stump 1.0.0-beta.38): asked with /board, read from its answer.
         self.board_lora = {"state": "idle", "q": "", "posts": [], "items": {}, "at": 0.0,
                            "item": None, "post": {"state": "idle"}}
@@ -854,10 +856,11 @@ class StumpSession:
     # ---------------------------------------------------------------- E2E over Wi-Fi: keys
     def register_key_soon(self):
         """Register our sealing key in the background, unless an attempt is already running.
-        Safe to call on every poll that shows e2e:false -- the guard keeps it to one at a time."""
+        Safe to call on every poll that shows e2e:false: one at a time, and after a miss it waits
+        (4 s, 8 s ... up to 60 s), since each try costs the Stump a signature check."""
         if self.pipe.kind != WIFI or not hasattr(self.pipe, "register_key"):
             return
-        if self._e2e_registering:
+        if self._e2e_registering or time.monotonic() < self._e2e_next_try:
             return
         self._e2e_registering = True
         threading.Thread(target=self._register_key, daemon=True, name="stump-e2e-key").start()
@@ -873,6 +876,11 @@ class StumpSession:
                 self.e2e_registered = self.pipe.register_key(self.core.identity)
             except Exception:
                 self.e2e_registered = False
+            if self.e2e_registered:
+                self._e2e_misses, self._e2e_next_try = 0, 0.0
+            else:
+                self._e2e_misses += 1
+                self._e2e_next_try = time.monotonic() + min(60, 2 ** min(self._e2e_misses + 1, 6))
         finally:
             self._e2e_registering = False
 

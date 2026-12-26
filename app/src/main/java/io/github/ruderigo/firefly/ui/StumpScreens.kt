@@ -700,14 +700,15 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
 @Composable
 private fun E2eStrip(s: JSONObject) {
     val state = s.optString("state")
-    val glyph = when (state) { "locked" -> "🔒"; "waiting" -> "⏳"; else -> "⚠" }
+    // "locked" = both keys known. No 🔒 until what we SEND is sealed too (send_dm is still plain).
+    val glyph = when (state) { "waiting" -> "⏳"; else -> "⚠" }
     val label = when (state) {
         "locked" -> stringResource(R.string.e2e_locked)
         "waiting" -> stringResource(R.string.e2e_waiting)
         "changed" -> stringResource(R.string.e2e_changed)
         else -> stringResource(R.string.e2e_not_secure)
     }
-    val color = when (state) { "locked" -> Amber.Ember; "waiting" -> Amber.Muted; else -> Amber.Error }
+    val color = when (state) { "waiting" -> Amber.Muted; else -> Amber.Error }
     Row(Modifier.fillMaxWidth().background(Amber.Panel).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(glyph, style = MaterialTheme.typography.bodyMedium)

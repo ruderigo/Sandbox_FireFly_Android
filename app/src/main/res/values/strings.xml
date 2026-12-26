@@ -451,7 +451,7 @@
     <string name="stumps_tab_sub">Stumps &amp; Mesh</string>
     <string name="add_person_title">Add a person</string>
     <string name="add_person_help">Scan their QR code, or type their LXMF address below.</string>
-    <string name="e2e_locked">End-to-end encrypted — compare this code on both screens</string>
+    <string name="e2e_locked">Not sealed yet: the Stump can read what you send. Their key is known; compare this code</string>
     <string name="e2e_waiting">Waiting for their key…</string>
     <string name="e2e_changed">Their key changed — compare the code before trusting it</string>
     <string name="e2e_not_secure">Not secure — the Stump can read this</string>
