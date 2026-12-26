@@ -458,6 +458,7 @@
     <string name="e2e_mine_no">La Bûche n\'a pas encore votre clé</string>
     <string name="e2e_lora">Par LoRa en ce moment : la Bûche peut lire ces messages. Le chiffrement marche pour l\'instant par le Wi-Fi de la Bûche.</string>
     <string name="e2e_trust">Faire confiance à la nouvelle clé</string>
+    <string name="e2e_unopened">🔒 Un message scellé est arrivé, mais il ne peut pas encore être ouvert. Ouvrez cette conversation sur le Wi-Fi de la Bûche pour obtenir sa clé.</string>
     <string name="e2e_waiting">En attente de sa clé…</string>
     <string name="e2e_changed">Sa clé a changé. Comparez ce code ensemble avant de vous y fier. D\'ici là, rien n\'est envoyé et ses nouveaux messages attendent.</string>
     <string name="e2e_not_secure">Non sécurisé — le Stump peut lire ceci</string>

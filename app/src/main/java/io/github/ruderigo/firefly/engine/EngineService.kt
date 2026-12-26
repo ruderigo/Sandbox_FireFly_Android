@@ -87,7 +87,8 @@ class EngineService : LifecycleService() {
             "stump_dm" -> {
                 open.putExtra(MainActivity.EXTRA_OPEN, "dm").putExtra(MainActivity.EXTRA_NODE, e.optString("node"))
                     .putExtra(MainActivity.EXTRA_NICK, e.optString("nick"))
-                Triple("${e.optString("nick")} · ${e.optString("node_name")}", e.optString("text"),
+                Triple("${e.optString("nick")} · ${e.optString("node_name")}",
+                    if (e.optBoolean("sealed")) getString(R.string.e2e_unopened) else e.optString("text"),
                     notificationTag(e.optString("node"), e.optString("nick")))
             }
             else -> return

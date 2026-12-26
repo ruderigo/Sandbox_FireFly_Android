@@ -82,6 +82,34 @@ spoof = e2e.seal(carol, app_pub, app_addr, carol_addr, "give me your location", 
 deliver(spoof, nick="bob")
 time.sleep(2)
 check("a DM signed by the wrong key is not shown", "give me your location" not in dm_bodies(), dm_bodies())
+json.loads(api.stump_dm_e2e(key, "bob"))
+check("...nor after bob's key is asked for again", "give me your location" not in dm_bodies(), dm_bodies())
+
+# --- over LoRa: the Stump hands us the browser's sealed text as an ordinary line ---
+mesh = "mesh:" + rrc.node_lxmf
+check("the Stump's Wi-Fi and LoRa sides are one", wait(lambda: (c.store.stump_node(key) or {}).get("lxmf") == rrc.node_lxmf))
+ms = c.session(mesh)
+def thread(nick):
+    return c.store._read("SELECT body, state FROM stump_dms WHERE nick=? AND outgoing=0 ORDER BY id", (nick,))
+def by_radio(ident, addr, nick, text):
+    blob = e2e.seal(ident, app_pub, app_addr, addr, text, time.time())
+    ms.on_mesh_content(f"[DM] <{nick}>: {blob}")
+    return blob
+blob = by_radio(bob, bob_addr, "bob", "par la radio")
+check("over LoRa, it opens with the key we got over Wi-Fi", {"body": "par la radio", "state": "received"} in map(dict, thread("bob")), thread("bob"))
+deliver(blob); time.sleep(3)
+check("...and shows once if it comes over Wi-Fi too", [r["body"] for r in thread("bob")].count("par la radio") == 1, thread("bob"))
+
+dave = RNS.Identity(); dave_addr = RNS.Destination.hash(dave, "lxmf", "delivery").hex()
+blob = by_radio(dave, dave_addr, "dave", "coucou")
+ms.on_mesh_content(f"[DM] <dave>: {blob}")
+check("someone whose key we don't have: it says one came, once, and not the text",
+      [r["state"] for r in thread("dave")] == ["sealed"] and "coucou" not in str([r["body"] for r in thread("dave")]), thread("dave"))
+check("...the conversation shows it, without the sealed text",
+      [m["state"] for m in json.loads(api.stump_dm_thread(key, "dave"))] == ["sealed"])
+rrc.pubkeys["dave"] = dave.get_public_key().hex()
+json.loads(api.stump_dm_e2e(key, "dave"))
+check("...and it opens once we have their key", [dict(r) for r in thread("dave")] == [{"body": "coucou", "state": "received"}], thread("dave"))
 
 print(("ALL E2E-RECV TESTS PASSED" if fails == 0 else f"{fails} E2E-RECV TEST(S) FAILED"))
 sys.exit(1 if fails else 0)

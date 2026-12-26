@@ -458,6 +458,7 @@
     <string name="e2e_mine_no">The Stump doesn\'t have your key yet</string>
     <string name="e2e_lora">Going over LoRa now: the Stump can read these messages. Encryption works on the Stump\'s Wi-Fi for now.</string>
     <string name="e2e_trust">Trust the new key</string>
+    <string name="e2e_unopened">🔒 A sealed message came, but it can\'t be opened yet. Open this conversation on the Stump\'s Wi-Fi to get their key.</string>
     <string name="e2e_waiting">Waiting for their key…</string>
     <string name="e2e_changed">Their key changed. Compare this code with them before you trust it. Until then, nothing is sent and their new messages wait.</string>
     <string name="e2e_not_secure">Not secure — the Stump can read this</string>

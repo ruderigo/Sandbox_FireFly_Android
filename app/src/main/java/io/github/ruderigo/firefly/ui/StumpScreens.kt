@@ -677,7 +677,9 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                         .clickable(enabled = mine && m.optString("state") == "failed") {
                             Engine.fire("stump_send_dm", key, nick, m.optString("body"))      // send it again
                         }.padding(10.dp)) {
-                        SelectionContainer { Text(m.optString("body"), style = MaterialTheme.typography.bodyLarge.copy(color = Amber.DmBody)) }
+                        if (m.optString("state") == "sealed")       // it came sealed, and we don't have their key (yet)
+                            Text(stringResource(R.string.e2e_unopened), style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted))
+                        else SelectionContainer { Text(m.optString("body"), style = MaterialTheme.typography.bodyLarge.copy(color = Amber.DmBody)) }
                     }
                     val state = m.optString("state")
                     val meta = clock(m.optDouble("ts")) + if (mine) "  " + when (state) {

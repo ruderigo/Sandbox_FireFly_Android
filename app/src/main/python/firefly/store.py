@@ -348,6 +348,8 @@ class Store:
                  AND n.ts=stump_lines.ts)""", (old, new))
             self.db.execute("UPDATE stump_lines SET node=? WHERE node=?", (new, old))
             self.db.execute("UPDATE stump_dms SET node=? WHERE node=?", (new, old))
+            # The keys we trust there follow it too: the oldest one seen for a person stays.
+            self.db.execute("UPDATE OR REPLACE stump_keys SET node=? WHERE node=?", (new, old))
             if self.db.execute("SELECT 1 FROM stump_nodes WHERE key=?", (new,)).fetchone():
                 o = self.db.execute("SELECT auth, auth_detail, room, nick FROM stump_nodes WHERE key=?", (old,)).fetchone()
                 if o and o[0] == "ok":
@@ -476,6 +478,28 @@ class Store:
         nodes, q = self._nodes(node)
         return bool(self._read(f"SELECT 1 FROM stump_dms WHERE node IN ({q}) AND nick=? AND outgoing=0"
                                " AND body=? AND ts=? LIMIT 1", (*nodes, nick, body, ts)))
+
+    # A sealed message we can't open yet is a row in state 'sealed': the person sees that one came,
+    # and `reason` keeps the sealed text, so it opens once their key is known (a restart included).
+    def keep_sealed(self, node, nick, blob, ts, limit=20):
+        """-> True if it's new (and there's room: at most `limit` waiting per person)."""
+        waiting = self.sealed_dms(node, nick)
+        if len(waiting) >= limit or any(w["reason"] == blob for w in waiting):
+            return False
+        self._write("INSERT INTO stump_dms(node, nick, outgoing, body, ts, state, reason, unread)"
+                    " VALUES (?,?,0,'🔒 …',?,'sealed',?,1)", (self._nodes(node)[0][0], nick, ts or time.time(), blob))
+        return True
+
+    def sealed_dms(self, node, nick):
+        nodes, q = self._nodes(node)
+        return self._read(f"SELECT id, reason FROM stump_dms WHERE node IN ({q}) AND nick=? AND state='sealed'"
+                          " ORDER BY id", (*nodes, nick))
+
+    def open_sealed(self, dm_id, body, ts):
+        self._write("UPDATE stump_dms SET body=?, ts=?, state='received', reason=NULL WHERE id=?", (body, ts, dm_id))
+
+    def drop_dm(self, dm_id):
+        self._write("DELETE FROM stump_dms WHERE id=?", (dm_id,))
 
     def dm_audio(self, dm_id):
         with self.lock:

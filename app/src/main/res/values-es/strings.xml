@@ -458,6 +458,7 @@
     <string name="e2e_mine_no">El Tronco aún no tiene tu clave</string>
     <string name="e2e_lora">Por LoRa ahora: el Tronco puede leer estos mensajes. El cifrado funciona por ahora en el Wi-Fi del Tronco.</string>
     <string name="e2e_trust">Confiar en la nueva clave</string>
+    <string name="e2e_unopened">🔒 Llegó un mensaje sellado, pero aún no se puede abrir. Abre esta conversación en el Wi-Fi del Tronco para obtener su clave.</string>
     <string name="e2e_waiting">Esperando su clave…</string>
     <string name="e2e_changed">Su clave cambió. Comparen este código antes de confiar. Hasta entonces, no se envía nada y sus mensajes nuevos esperan.</string>
     <string name="e2e_not_secure">No seguro — el Stump puede leer esto</string>

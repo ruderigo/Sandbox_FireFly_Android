@@ -539,7 +539,6 @@ class StumpSession:
         self.join_target, self.join_at = None, 0.0
         self.rooms_asked_at = 0.0           # /rooms sent, its answer not in yet (for "refreshing…")
         self.seen_remote = set()            # HTTP messages already stored: (id, time, name, text), see _seen
-        self._unopened = {}                 # nick -> sealed DMs under a key we haven't taken yet
         self._seen_sealed = set()           # message hashes of sealed DMs already shown (a repeat shows once)
         self.echo_wait = None               # over Wi-Fi: our line the poll hasn't handed back yet
         if carry:                           # the same Stump at a new address: what we already have
@@ -923,14 +922,34 @@ class StumpSession:
         What came sealed with it meanwhile is opened now."""
         nick = (nick or "").lstrip("~")
         self.store.replace_stump_key(self.key, nick, pub, e2e.addr_for(pub))
-        for who, text, ts in self._unopened.pop(nick.lower(), []):
-            self._incoming_dm(who, text, ts=ts)
+        self._open_waiting(nick)
 
-    def _keep_unopened(self, nick, text, ts):
-        """Sealed with a key that isn't the one we hold: not shown, kept until the new key is taken."""
-        box = self._unopened.setdefault(nick.lower(), [])
-        if len(box) < 20 and len(self._unopened) <= 50:
-            box.append((nick, text, ts))
+    def _unseal_from(self, nick, blob):
+        """Open a sealed message with the key we trust for `nick` at this Stump, whichever way we
+        got it (learned over Wi-Fi, it opens what comes over LoRa too). -> dict or None."""
+        for k in self.core.same_stump(self.key):
+            row = self.store.stump_key(k, nick)
+            if row is None:
+                continue
+            try:
+                opened = e2e.unseal(self.core.identity, blob, from_pub_hex=row["pub"])
+            except Exception:
+                continue
+            if opened["from_addr"] == row["addr"]:
+                return opened
+        return None
+
+    def _open_waiting(self, nick):
+        """Their key is known now: open what came sealed before it was."""
+        keys = self.core.same_stump(self.key)
+        for w in self.store.sealed_dms(keys, nick):
+            opened = self._unseal_from(nick, w["reason"])
+            if opened is None:
+                continue
+            if self.store.has_dm(keys, nick, opened["text"], opened["ts"]):
+                self.store.drop_dm(w["id"])         # it came by another way meanwhile
+            else:
+                self.store.open_sealed(w["id"], opened["text"], opened["ts"])
 
     # ---------------------------------------------------------------- E2E over Wi-Fi: keys
     def register_key_soon(self):
@@ -996,6 +1015,7 @@ class StumpSession:
         status, now_held = self.store.remember_stump_key(self.key, nick, pub, addr)
         if status == "changed":
             return {"state": "changed", "code": self._safety_code(pub), "new_pub": pub, "old_pub": now_held}
+        self._open_waiting(nick)
         return {"state": "locked", "code": self._safety_code(pub), "pub": pub, "addr": addr}
 
     def send_voice_dm(self, nick, mode, data):
@@ -1773,28 +1793,27 @@ class StumpSession:
         nick = nick.lstrip("~")
         nick = self._thread_for_stump(nick) or nick     # the Stump answering: in its thread, not a new person
         if e2e.is_sealed(text):
-            # A sealed DM (E2E over Wi-Fi): open it with our key and check it was signed by the key
-            # we hold for this nick. Fetch their key first if we don't have it. If we can't verify
-            # (no key, a bad signature, or a key that isn't theirs), or it repeats, don't show it.
-            row = self.store.stump_key(self.key, nick)
-            if row is None:
+            # A sealed DM: opened with our key, and signed by the key we trust for this nick, or
+            # its text isn't shown. It may come over LoRa, sealed by a browser that knows our key.
+            keys = self.core.same_stump(self.key)
+            opened = self._unseal_from(nick, text)
+            if opened is None and self.pipe.kind == WIFI and not any(self.store.stump_key(k, nick) for k in keys):
                 self.ensure_peer_key(nick)
-                row = self.store.stump_key(self.key, nick)
-            if row is None:
+                opened = self._unseal_from(nick, text)
+            if opened is None:                  # say that one came, and open it once we have their key
+                if not self.core.stump_blocks(self.key, nick) and self.store.keep_sealed(
+                        [self.key] + [k for k in keys if k != self.key], nick, text, ts):
+                    self.core.emit({"type": "stump_dm", "node": self.key, "nick": nick, "text": "🔒 …", "sealed": True,
+                                    "node_name": (self.store.stump_node(self.key) or {}).get("name")})
                 return
-            try:
-                opened = e2e.unseal(self.core.identity, text, from_pub_hex=row["pub"])
-            except Exception:
-                self._keep_unopened(nick, text, ts)
-                return
-            if opened["from_addr"] != row["addr"] or opened["message_hash"] in self._seen_sealed:
+            if opened["message_hash"] in self._seen_sealed:
                 return
             self._seen_sealed.add(opened["message_hash"])
             text = opened["text"]
             if opened.get("ts"):
                 ts = opened["ts"]
-                if self.store.has_dm(self.core.same_stump(self.key), nick, text, ts):
-                    return                  # shown before the app restarted: the Stump still has it
+                if self.store.has_dm(keys, nick, text, ts):
+                    return                  # shown before the app restarted, or it came by the other way
         if self.core.stump_blocks(self.key, nick):
             return                          # blocked here: dropped, no notification
         self.store.add_dm(self.key, nick, False, text, "received", unread=True, ts=ts, audio=audio)
