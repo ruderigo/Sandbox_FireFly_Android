@@ -15,11 +15,22 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.3-beta.152** (sandbox, for Stump 1.0.0.b.152; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.4-beta.152** (sandbox, for Stump 1.0.0.b.152; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.4-beta.152: sealing key registers reliably (self-heal)
+
+The bench run showed a thread locking on the phone (we had the other
+person's key) while the Stump still had **no sealing key for us** — so the
+other side stayed "not secure". Registration ran once after the greeting and,
+if that first try missed, never tried again. Now the Stump's own poll flag is
+the source of truth: we re-register whenever it reports we're missing, guarded
+so attempts don't pile up, and each step is logged so a bench that still fails
+says exactly where. (The wire format was already correct — verified against the
+real beta.152 Stump; this was about recovery, not the protocol.)
 
 ### 0.8.3-beta.152: sealed Stump DMs — receiving (E2E over Wi-Fi, part 1)
 
