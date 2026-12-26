@@ -15,13 +15,16 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.5-beta.152** (sandbox, for Stump 1.0.0.b.152; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.5-beta.153** (sandbox, for Stump 1.0.0.b.153; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.8.5-beta.152: no 🔒 before sending is sealed; which key is missing, on screen
+### 0.8.5-beta.153: no 🔒 before sending is sealed; which key is missing, on screen
+
+For Stump 1.0.0-beta.153. Its key requests for apps are the same as beta.152's,
+and its new loading screen is for browsers only: FireFly never waits on it.
 
 - **The 🔒 in 0.8.3 and 0.8.4 was wrong.** It meant "we have their key", but
   messages sent from FireFly still go out unsealed and the Stump can read
