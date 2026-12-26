@@ -122,7 +122,7 @@ class FakeRRC:
 
     def key_register(self, key, pub, sig):
         import RNS
-        ch = self.key_challenges.pop(key, None)
+        ch = self.key_challenges.get(key)       # (the real Stump's stays the same until it restarts)
         if self.fail_next_registers > 0:        # simulate a transient miss: valid request, dropped
             self.fail_next_registers -= 1
             return 503, {"error": "busy"}

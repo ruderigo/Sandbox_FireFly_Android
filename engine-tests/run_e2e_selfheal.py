@@ -53,10 +53,15 @@ check("sealing key registers after a failed first attempt (self-heal)",
 check("...published under our nick, and it's our key", rrc.pubkeys.get("rodrod") == our_pub, rrc.pubkeys)
 check("...the session knows it's registered", wait(lambda: c.sessions[key].e2e_registered is True))
 check("...the forced failure really was consumed", rrc.fail_next_registers == 0)
+check("...the conversation says the Stump has our key",
+      json.loads(api.stump_dm_e2e(key, "nobody")).get("mine") is True)
 
 # --- a flaky retry later on also recovers (two misses in a row, then success) -
 rrc.key_registered.pop(K, None)                     # the Stump forgot it (restart)
-rrc.fail_next_registers = 2                          # the next two retries miss, too
+rrc.fail_next_registers = 9                          # full through a whole attempt (4 tries), and more
+check("while it fails, the conversation says so and why",
+      wait(lambda: (lambda s: s.get("mine") is False and "503" in s.get("mine_why", ""))(
+          json.loads(api.stump_dm_e2e(key, "nobody"))), secs=40), api.stump_dm_e2e(key, "nobody"))
 check("recovers even when several retries miss in a row",
       wait(lambda: K in rrc.key_registered, secs=60), "keeps retrying until the poll flag sticks")
 check("...no attempt is left hanging", wait(lambda: c.sessions[key]._e2e_registering is False))

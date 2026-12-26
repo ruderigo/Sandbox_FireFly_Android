@@ -203,35 +203,39 @@ class WifiPipe:
         status, body = self._call("GET", f"/rrc/voice?id={int(dm_id)}", timeout_ms=15000)
         return body if status == 200 and body else None
 
+    key_note = ""       # why the Stump doesn't have our sealing key: shown in the conversation
+
+    def _key_call(self, method, path, body=None):
+        """A /rrc/key request, asked again when the Stump is full (503 "busy"), as its own page does."""
+        for i in range(4):
+            status, raw = self._call(method, path, body, timeout_ms=8000)
+            if status != BUSY or i == 3:
+                return status, raw
+            time.sleep(BUSY_RETRY_S)
+
     def register_key(self, identity):
         """Give the Stump our sealing key, with its proof (E2E memo step 2): GET a challenge,
-        sign `stump-key:`+challenge, POST `<pub> <sig>`. -> True once the Stump holds it.
-        Logged at NOTICE at each step: a bench that stays "not secure" shows where it stops."""
+        sign `stump-key:`+challenge, POST `<pub> <sig>`. -> True once the Stump holds it;
+        else False, and `key_note` says which step failed."""
+        def failed(step, status, raw):
+            self.key_note = f"{step}: " + (net_reason(raw) if status < 0 else f"HTTP {status}")
+            RNS.log(f"Stump E2E {self.base}: {self.key_note} {raw[:80]!r}", RNS.LOG_NOTICE)
+            return False
         try:
-            status, raw = self._call("GET", "/rrc/key?me=1", timeout_ms=8000)
-            if status != 200:
-                RNS.log(f"Stump E2E {self.base}: challenge GET gave {status}, not 200", RNS.LOG_NOTICE)
-                return False
-            challenge = json.loads(raw.decode("utf-8") or "{}").get("challenge")
+            status, raw = self._key_call("GET", "/rrc/key?me=1")
+            challenge = json.loads(raw.decode("utf-8")).get("challenge") if status == 200 else None
             if not challenge:
-                RNS.log(f"Stump E2E {self.base}: no challenge in {raw[:80]!r}", RNS.LOG_NOTICE)
-                return False
+                return failed("challenge", status, raw)
             body = f"{identity.get_public_key().hex()} {e2e.key_proof(identity, challenge)}".encode("ascii")
-            status, raw = self._call("POST", "/rrc/key", body, timeout_ms=8000)
-            ok = False
-            if status == 200:
-                try:
-                    ok = bool(json.loads(raw.decode("utf-8") or "{}").get("ok"))
-                except Exception:
-                    ok = b'"ok":true' in raw.replace(b" ", b"")
-            if not ok:
-                RNS.log(f"Stump E2E {self.base}: key POST gave {status} {raw[:80]!r} "
-                        f"(the Stump rejected the proof)", RNS.LOG_NOTICE)
-            else:
-                RNS.log(f"Stump E2E {self.base}: sealing key registered", RNS.LOG_NOTICE)
-            return ok
+            status, raw = self._key_call("POST", "/rrc/key", body)
+            if status != 200 or json.loads(raw.decode("utf-8")).get("ok") is not True:
+                return failed("key", status, raw)
+            self.key_note = ""
+            RNS.log(f"Stump E2E {self.base}: sealing key registered", RNS.LOG_NOTICE)
+            return True
         except Exception as ex:
-            RNS.log(f"Stump key register {self.base} failed: {ex}", RNS.LOG_NOTICE)
+            self.key_note = f"error: {ex}"[:120]
+            RNS.log(f"Stump E2E {self.base}: {self.key_note}", RNS.LOG_NOTICE)
             return False
 
     def fetch_key(self, nick):
@@ -241,7 +245,7 @@ class WifiPipe:
         n = secrets.token_hex(16)
         try:
             q = f"/rrc/key?nick={urllib.parse.quote(nick, safe='')}&n={n}"
-            status, raw = self._call("GET", q, timeout_ms=8000)
+            status, raw = self._key_call("GET", q)
             if status in (200, 404):
                 try:
                     return n, (json.loads(raw.decode("utf-8")) if raw[:1] == b"{" else {})

@@ -645,7 +645,15 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
         // E2E over Wi-Fi: the lock strip for this conversation, fetched/verified when it opens.
         var e2e by remember(key, nick) { mutableStateOf<JSONObject?>(null) }
         LaunchedEffect(key, nick) {
-            e2e = try { withContext(Dispatchers.IO) { Engine.obj("stump_dm_e2e", key, nick) } } catch (_: Exception) { null }
+            // Asked again while it's open: soon until both keys are in place, then now and then.
+            while (true) {
+                try { e2e = withContext(Dispatchers.IO) { Engine.obj("stump_dm_e2e", key, nick) } }
+                catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                catch (_: Exception) { }
+                val ready = e2e?.let { it.optString("state") in listOf("locked", "na") &&
+                    (it.optString("state") == "na" || it.optBoolean("mine")) } == true
+                delay(if (ready) 30_000L else 4_000L)
+            }
         }
         val e2eState = e2e?.optString("state")
         if (e2eState != null && e2eState != "na") E2eStrip(e2e!!)
@@ -719,6 +727,11 @@ private fun E2eStrip(s: JSONObject) {
             if (state == "locked" && code.isNotBlank())
                 Text(code, style = MaterialTheme.typography.labelMedium.copy(
                     color = Amber.Dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+            // Our own key: without it on the Stump, the other side shows "not secure".
+            val why = s.optString("mine_why")
+            Text(if (s.optBoolean("mine")) stringResource(R.string.e2e_mine_yes)
+                 else stringResource(R.string.e2e_mine_no) + (if (why.isNotBlank()) " ($why)" else ""),
+                style = MaterialTheme.typography.labelSmall.copy(color = if (s.optBoolean("mine")) Amber.Dim else Amber.Error))
         }
     }
 }

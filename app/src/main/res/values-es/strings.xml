@@ -452,6 +452,8 @@
     <string name="add_person_title">Añadir una persona</string>
     <string name="add_person_help">Escanea su código QR, o escribe su dirección LXMF abajo.</string>
     <string name="e2e_locked">Aún no sellado: el Tronco puede leer lo que envías. Su clave es conocida; compara este código</string>
+    <string name="e2e_mine_yes">El Tronco tiene tu clave</string>
+    <string name="e2e_mine_no">El Tronco aún no tiene tu clave</string>
     <string name="e2e_waiting">Esperando su clave…</string>
     <string name="e2e_changed">Su clave cambió — compara el código antes de confiar</string>
     <string name="e2e_not_secure">No seguro — el Stump puede leer esto</string>

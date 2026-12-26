@@ -435,7 +435,10 @@ def stump_dm_e2e(key, nick):
     sess = c.sessions.get(wifi) if wifi else None
     if sess is None or not hasattr(sess, "ensure_peer_key"):
         return json.dumps({"state": "na"})          # not reachable over Wi-Fi: sealing doesn't apply here yet
-    return json.dumps(sess.ensure_peer_key(nick))
+    st = sess.ensure_peer_key(nick)
+    st["mine"] = bool(sess.e2e_registered)          # does the Stump have OUR key? (others need it to seal to us)
+    st["mine_why"] = getattr(sess.pipe, "key_note", "")
+    return json.dumps(st)
 
 
 def stump_view(key, room=None, on_wifi=None):
