@@ -216,6 +216,12 @@
     <string name="voice_recording">● %1$s s / 15 s · glisser à gauche pour annuler</string>
     <string name="voice_release">Relâcher pour envoyer</string>
     <string name="voice_unsupported">Note vocale (format pas encore pris en charge)</string>
+    <string name="who_asking">Question envoyée à la Bûche… par LoRa, ça peut prendre une minute.</string>
+    <string name="who_no_answer">Pas de réponse de la Bûche. Réessayez.</string>
+    <string name="who_nobody">Personne d\'autre sur cette Bûche.</string>
+    <string name="who_nobody_room">Personne d\'autre dans %1$s.</string>
+    <string name="who_as_of">À %1$s</string>
+    <string name="who_elsewhere">Dans d\'autres salons : %1$s. Cette Bûche ne peut pas encore donner leurs noms par LoRa.</string>
     <string name="who_is_here">qui est là</string>
     <string name="wifi_rnodes">RNodes Wi-Fi (un hôte par ligne)</string>
     <string name="you_are">vous êtes %1$s</string>

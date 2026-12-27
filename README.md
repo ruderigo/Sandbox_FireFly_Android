@@ -31,6 +31,10 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
 - **"sent"** is when the Stump has it; **"delivered"** only when it's known the
   person got it. **"no confirmation yet":** no receipt came back.
 - **After a Stump reboots,** FireFly starts again from its first message.
+- **Who's here.** Over Wi-Fi, everyone on the Stump with their room, and 🌙 when
+  they're away. Over LoRa, "who's here" now answers on the page: who's in your
+  room, and how many are in the others. Their names too, once the Stump
+  answers `/people`.
 - The end of the private messages page is no longer under Android's navigation
   bar.
 

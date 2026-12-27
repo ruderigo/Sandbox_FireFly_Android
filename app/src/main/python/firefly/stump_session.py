@@ -597,6 +597,9 @@ class StumpSession:
         self.hello_v2 = False               # this Stump speaks /hello (beta.32)
         self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
         self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
+        # Everyone on the Stump with their room ("people"): each Wi-Fi poll, or asked for over LoRa.
+        self.who = {"state": "idle", "at": 0.0, "people": [], "all": False}
+        self.no_people_cmd = None           # the release of a Stump that didn't know /people
         self.boot = None                    # the Stump's current run (its poll, from 1.0.0-beta.155)
         self._held_dms = {}                 # our DMs it keeps for their reader: id here -> (its ids, since)
         self._e2e_registering = False       # a registration attempt is in flight (don't pile up threads)
@@ -793,6 +796,33 @@ class StumpSession:
             self.names_asked_at = now
             self.names_quiet.add(room)
             self.pipe.send("/names")
+
+    WHO_WAIT_S = 90
+
+    def ask_people(self):
+        """Who's on this Stump, asked by hand over LoRa (Wi-Fi polls bring it). /names lists our
+        own room only, and over LoRa we're in #lora-mesh while browsers are in #main. /people lists
+        every room; a Stump that doesn't know it: /names, then /rooms for how many are elsewhere."""
+        if self.who["state"] == "asking" and time.time() - self.who["at"] < 10:
+            return
+        self.who = dict(self.who, state="asking", at=time.time())
+        release = (self.store.stump_node(self.key) or {}).get("release") or ""
+        self._ask_who("/names" if self.no_people_cmd == release else "/people")
+
+    def _ask_who(self, line):
+        if line == "/names":
+            self.names_quiet.add((self.room or "").lstrip("#"))     # shown on the page, not as a line
+        self.pipe.send(line)
+
+    def who_view(self):
+        w = dict(self.who)
+        if w["state"] == "asking" and time.time() - w["at"] > self.WHO_WAIT_S:
+            w["state"] = "no_answer"
+        return w
+
+    def _who_answer(self, people, everyone):
+        self.who = {"state": "ok", "at": time.time(), "people": people, "all": everyone}
+        self.store.version += 1             # (kept in memory only: the screen is told here)
 
     def command(self, line):
         self._note_join(line)
@@ -1433,7 +1463,14 @@ class StumpSession:
     def _handle_batch(self, content, audio):
         if self.batch_room is None and audio is None and self._board_answer(content):
             return                          # the answer to our /board or /post
-        for parsed in stump.parse_message(content):
+        lines = stump.parse_message(content)
+        rooms = [p for p in lines if p["kind"] == "people"]
+        if rooms:                           # the whole list comes in one message
+            self._who_answer([[stump.bare_nick(n.rstrip("*")), p["room"], int(n.endswith("*"))]
+                              for p in rooms for n in p["names"]], True)
+        for parsed in lines:
+            if parsed["kind"] == "people":
+                continue
             if parsed["kind"] == "dm":
                 self._handle_dm(parsed["author"], parsed["text"], audio=audio)
             else:
@@ -1493,6 +1530,10 @@ class StumpSession:
         self.local_users = data.get("users") or []
         fields["users"] = self._room_people(self.local_users)
         fields["stumps"] = data.get("stumps") or []
+        if isinstance(data.get("people"), list):        # [nick, room, away]: the whole Stump, and the others'
+            self.who = {"state": "ok", "at": time.time(), "all": True, "people": [
+                [str(x[0]), str(x[1] or ""), int(bool(x[2]))] for x in data["people"]
+                if isinstance(x, (list, tuple)) and len(x) >= 3]}
         self._save(**fields)
         self._names_for_room()
         renamed = data.get("renamed")
@@ -1636,6 +1677,9 @@ class StumpSession:
             self.join_target = None                     # refused: we stay where we are
             return self.store.add_line(self.key, self.room, "reply", p["text"])
         if k == "unknown_command":
+            if self.who["state"] == "asking" and p["text"].startswith("? /people"):
+                self.no_people_cmd = (self.store.stump_node(self.key) or {}).get("release") or ""
+                return self._ask_who("/names")
             if self.auth_quiet and self.auth and self.auth.busy and "/auth" in p["text"]:
                 self.auth = None                # a node without /auth: nothing to prove there
                 self._verify_set("not_needed")
@@ -1679,6 +1723,9 @@ class StumpSession:
         if k == "names":
             room = p["room"].lstrip("#")
             self.names[room] = [stump.bare_nick(n) for n in p["names"]]     # "@alice" (op) is alice
+            if self.who["state"] == "asking" and self.pipe.kind == MESH:
+                self._who_answer([[n, room, 0] for n in self.names[room]], False)
+                self.command("/rooms")      # how many are in the other rooms
             asked, self.here_room = self.here_room, None
             if asked and not stump.same_room(room, self.room or ""):
                 # Not where we thought (it had let us go after 5 quiet minutes): show where the

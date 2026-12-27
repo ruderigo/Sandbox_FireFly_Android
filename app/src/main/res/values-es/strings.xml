@@ -216,6 +216,12 @@
     <string name="voice_recording">● %1$s s / 15 s · desliza a la izquierda para cancelar</string>
     <string name="voice_release">Suelta para enviar</string>
     <string name="voice_unsupported">Nota de voz (formato aún no compatible)</string>
+    <string name="who_asking">Preguntando al Tronco… por LoRa puede tardar un minuto.</string>
+    <string name="who_no_answer">El Tronco no responde. Inténtalo de nuevo.</string>
+    <string name="who_nobody">No hay nadie más en este Tronco.</string>
+    <string name="who_nobody_room">No hay nadie más en %1$s.</string>
+    <string name="who_as_of">A las %1$s</string>
+    <string name="who_elsewhere">En otras salas: %1$s. Este Tronco aún no puede dar sus nombres por LoRa.</string>
     <string name="who_is_here">quién está</string>
     <string name="wifi_rnodes">RNodes Wi-Fi (un host por línea)</string>
     <string name="you_are">eres %1$s</string>

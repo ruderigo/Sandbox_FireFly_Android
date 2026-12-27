@@ -454,6 +454,7 @@ def beacon_hash_for(identity):
 
 # ---------------------------------------------------------------- line protocol
 _DM = re.compile(r"^\[DM\] <([^>]+)>: (.*)$", re.S)
+_PEOPLE = re.compile(r"^\[PEOPLE\] #(\S+): ?(.*)$")
 _ROOM_MSG = re.compile(r"^<([^>]+)> (.*)$", re.S)
 # "#main ·3 topic", "#vip ·1 [minted] topic"; a Stump on a computer with its own Heltec may
 # mark #lora-mesh "[LoRa]" (only LoRa people and whom its owner invites). Any [word] is a tier.
@@ -491,6 +492,10 @@ def parse_line(line):
     head, _, rest = line.partition(" ")
     if head in ("AUTH-CHALLENGE", "AUTH-OK", "AUTH-FAIL"):   # wire tokens, never translated
         return {"kind": head.lower().replace("-", "_"), "arg": rest.strip()}
+    m = _PEOPLE.match(line)
+    if m:                       # everyone in one room, whatever ours: "bob*" is away (asked by /people)
+        names = [n.strip() for n in m.group(2).split(",") if n.strip() and n.strip() != "—"]
+        return {"kind": "people", "room": m.group(1), "names": names}
     m = _DM.match(line)
     if m:
         return {"kind": "dm", "author": m.group(1), "text": m.group(2)}

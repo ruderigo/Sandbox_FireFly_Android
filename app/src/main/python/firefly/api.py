@@ -472,6 +472,7 @@ def stump_view(key, room=None, on_wifi=None):
     node["threads"] = c.store.dm_threads(c.same_stump(key))     # over LoRa and Wi-Fi alike
     node["reach"] = c.stump_reach(key, _flag(on_wifi))          # billboard, files: where from, or why not
     node["lora_key"] = next((k for k in c.same_stump(key) if k.startswith("mesh:")), None)
+    node["who"] = sess.who_view()       # {"state": idle|asking|ok|no_answer, "at", "people": [[nick, room, away]], "all"}
     node.update(sess.busy_state())                  # a /join or /rooms on its way: the buttons wait
     node["bots"] = sorted(getattr(sess, "bots", ()) | set().union(*[getattr(c.sessions.get(k), "bots", set())
                                                                     for k in c.same_stump(key)]))
@@ -528,6 +529,11 @@ def stump_post(key, text):
 
 def stump_join(key, room):
     _need().session(key).join(room)
+
+
+def stump_ask_people(key):
+    """"Who's here" over LoRa; the answer is in stump_view's "who"."""
+    _need().session(key).ask_people()
 
 
 def stump_command(key, line):

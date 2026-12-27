@@ -85,6 +85,10 @@ check("a DM signed by the wrong key is not shown", "give me your location" not i
 json.loads(api.stump_dm_e2e(key, "bob"))
 check("...nor after bob's key is asked for again", "give me your location" not in dm_bodies(), dm_bodies())
 
+rrc.users["web:zoe"] = {"nick": "zoe", "room": "bavard", "mesh": False, "away": True}
+check("over Wi-Fi: someone in another room is listed, with the room and away",
+      wait(lambda: ["zoe", "bavard", 1] in json.loads(api.stump_view(key))["who"]["people"]))
+
 # --- over LoRa: the Stump hands us the browser's sealed text as an ordinary line ---
 mesh = "mesh:" + rrc.node_lxmf
 check("the Stump's Wi-Fi and LoRa sides are one", wait(lambda: (c.store.stump_node(key) or {}).get("lxmf") == rrc.node_lxmf))

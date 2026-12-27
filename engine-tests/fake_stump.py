@@ -372,6 +372,7 @@ class FakeRRC:
                     "users": [x["nick"] for x in self.users.values() if x["room"] == u["room"]], "stumps": [],
                     **({"boot": self.boot} if self.boot else {}),
                     "held": dict(self.held.get(key, {})),
+                    "people": [[x["nick"], x["room"], int(bool(x.get("away")))] for x in self.users.values()],
                     "e2e": key in self.key_registered,          # our sealing key is still held (E2E over Wi-Fi)
                     "node": {"name": getattr(self, "node_name", "LaBuche Test"), "lxmf": self.node_lxmf},
                     **({"renamed": dict(self.renamed)} if self.renamed else {}),   # Stump 1.0.0-beta.25

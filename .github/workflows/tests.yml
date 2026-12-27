@@ -92,6 +92,10 @@ jobs:
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_e2e_lora.py
 
+      - name: Who is on a Stump, and in which room
+        timeout-minutes: 3
+        run: bash engine-tests/ci_run.sh run_who.py
+
       - name: E2E over Wi-Fi — key registration self-heals after a failed first attempt
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_e2e_selfheal.py

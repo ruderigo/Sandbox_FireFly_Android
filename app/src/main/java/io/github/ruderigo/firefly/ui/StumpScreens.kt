@@ -555,7 +555,15 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
     // people on other Stumps are listed as nick@thatstump and reached the same way.
     val blocked = view.optJSONArray("blocked")?.strings() ?: emptyList()
     val bots = view.optJSONArray("bots")?.strings()?.toSet() ?: emptySet()     // "bot": true (beta.36): no DMs to them
-    val others = (view.optJSONArray("users")?.strings() ?: emptyList()).map { it.removePrefix("~") }
+    // Everyone on the Stump with their room and 🌙 when it says so, our room first; else who's in ours.
+    val who = view.optJSONObject("who") ?: JSONObject()
+    val myRoom = view.optString("room").removePrefix("#")
+    val whereabouts = HashMap<String, Pair<String, Boolean>>()      // nick -> (room, away)
+    who.optJSONArray("people")?.let { a -> for (i in 0 until a.length()) a.optJSONArray(i)?.let { whereabouts[it.optString(0)] = it.optString(1) to (it.optInt(2) == 1) } }
+    fun moon(nick: String) = if (whereabouts[nick]?.second == true) "🌙 " else ""
+    fun room(nick: String) = whereabouts[nick]?.first?.takeIf { it.isNotBlank() }?.let { "#$it" }
+    val others = (whereabouts.keys.sortedWith(compareBy({ whereabouts[it]?.first != myRoom }, { it.lowercase() })) +
+            (view.optJSONArray("users")?.strings() ?: emptyList()).map { it.removePrefix("~") }).distinct()
         .filter { it != me && it !in talking && it.lowercase() !in blocked && it !in bots }.sortedBy { it in stumps }
     var to by remember { mutableStateOf("") }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -577,7 +585,10 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
             Row(Modifier.fillMaxWidth().rowPress(onClick = { openDm(t.optString("nick")) },
                 onLongClick = { choosing = t.optString("nick") }), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(t.optString("nick"), style = MaterialTheme.typography.titleMedium.copy(color = Amber.DmNick))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(moon(t.optString("nick")) + t.optString("nick"), style = MaterialTheme.typography.titleMedium.copy(color = Amber.DmNick))
+                        room(t.optString("nick"))?.let { Text("  $it", style = MaterialTheme.typography.labelSmall) }
+                    }
                     Text((if (t.optInt("outgoing") == 1) stateGlyph(t.optString("state")) + " " else "") + t.optString("body"),
                         style = MaterialTheme.typography.bodyMedium.copy(color = Amber.DmBody), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -589,14 +600,34 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.message_someone), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (mesh) Text(stringResource(R.string.who_is_here), modifier = Modifier.clip(Small)
-                    .clickable { Engine.fire("stump_command", key, "/names") }.padding(6.dp),
+                    .clickable { Engine.fire("stump_ask_people", key) }.padding(6.dp),
                     style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
             }
         }
+        // Over LoRa the list is asked for: say what came back, even when it's nobody.
+        val whoState = who.optString("state")
+        if (mesh && whoState != "idle" && whoState != "") item {
+            val away = view.optJSONArray("rooms")?.objects().orEmpty()
+                .filter { it.optString("name") != myRoom && it.optInt("count") > 0 }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(when {
+                    whoState == "asking" -> stringResource(R.string.who_asking)
+                    whoState == "no_answer" -> stringResource(R.string.who_no_answer)
+                    whereabouts.keys.none { it != me } -> if (who.optBoolean("all")) stringResource(R.string.who_nobody)
+                        else stringResource(R.string.who_nobody_room, "#$myRoom")
+                    else -> stringResource(R.string.who_as_of, clock(who.optDouble("at")))
+                }, style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
+                // A Stump that can't list the other rooms' people over LoRa: how many there are.
+                if (whoState == "ok" && !who.optBoolean("all") && away.isNotEmpty())
+                    Text(stringResource(R.string.who_elsewhere, away.joinToString(", ") { "#${it.optString("name")} (${it.optInt("count")})" }),
+                        modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
+            }
+        }
         items(others, key = { "u$it" }) { nick ->
-            Row(Modifier.fillMaxWidth().rowClick { openDm(nick) }) {
-                Text((if (nick in stumps) "🪵 " else "") + nick, style = MaterialTheme.typography.bodyLarge,
+            Row(Modifier.fillMaxWidth().rowClick { openDm(nick) }, verticalAlignment = Alignment.CenterVertically) {
+                Text((if (nick in stumps) "🪵 " else moon(nick)) + nick, style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f))
+                room(nick)?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                 if (nick in stumps) Text("stump", style = MaterialTheme.typography.labelSmall)
             }
         }
