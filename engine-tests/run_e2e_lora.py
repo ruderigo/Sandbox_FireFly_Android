@@ -58,6 +58,7 @@ c.router.handle_outbound = outbound
 c._wait_for_path = lambda h, wait=0: True
 c.can_reach = lambda a: True
 c._introduced.update([bob_addr, rrc.node_lxmf])
+c.know_person(rrc.node_lxmf, rrc.node_ident.get_public_key().hex())     # (as from its announce)
 to_bob = lambda: [m for m in out if m.destination_hash.hex() == bob_addr]
 to_stump = lambda: [m.content_as_string() for m in out if m.destination_hash.hex() == rrc.node_lxmf]
 def dm(i):
