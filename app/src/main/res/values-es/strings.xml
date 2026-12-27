@@ -38,6 +38,8 @@
     <string name="delete_person_text">Eliminarlo todo. Vuelven si se anuncian o escriben.</string>
     <string name="direct_messages">Mensajes directos</string>
     <string name="discard">Descartar</string>
+    <string name="dm_sent">enviado</string>
+    <string name="dm_unconfirmed">sin confirmar todavía</string>
     <string name="dm_delivered">entregado</string>
     <string name="dm_empty">Aún no hay mensajes.</string>
     <string name="dm_failed">no enviado: %1$s</string>
@@ -456,7 +458,8 @@
     <string name="e2e_locked">Cifrado de extremo a extremo: el Tronco no puede leer tus mensajes. El mismo código en ambas pantallas: nadie en medio.</string>
     <string name="e2e_mine_yes">El Tronco tiene tu clave</string>
     <string name="e2e_mine_no">El Tronco aún no tiene tu clave</string>
-    <string name="e2e_lora">Por LoRa ahora: el Tronco puede leer estos mensajes. El cifrado funciona por ahora en el Wi-Fi del Tronco.</string>
+    <string name="e2e_plain_back">Lo que envías va sellado, pero su último mensaje no: el Tronco pudo leerlo.</string>
+    <string name="e2e_lora">Por LoRa ahora: el Tronco puede leer estos mensajes. Abre una vez esta conversación en el Wi-Fi del Tronco y lo que envíes por LoRa también irá sellado.</string>
     <string name="e2e_trust">Confiar en la nueva clave</string>
     <string name="e2e_unopened">🔒 Llegó un mensaje sellado, pero aún no se puede abrir. Abre esta conversación en el Wi-Fi del Tronco para obtener su clave.</string>
     <string name="e2e_waiting">Esperando su clave…</string>

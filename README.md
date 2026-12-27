@@ -15,11 +15,24 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.8-beta.153** (sandbox, for Stump 1.0.0.b.153; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.9-beta.158** (sandbox, for Stump 1.0.0.b.158; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.9-beta.158: sealed texts over LoRa; "sent" and "delivered" mean it
+
+- **Over LoRa, straight to the person.** Someone whose key FireFly got on the
+  Stump's Wi-Fi is written to at their own address: the Stump (1.0.0-beta.156
+  or later) passes it on without reading it. Their messages from that address
+  come in the same conversation. Long texts go in pieces.
+- **No key yet, or an older Stump:** through the Stump as before, with ⚠.
+- **"sent"** is when the Stump has it; **"delivered"** only when it's known the
+  person got it. **"no confirmation yet":** no receipt came back.
+- **After a Stump reboots,** FireFly starts again from its first message.
+- The end of the private messages page is no longer under Android's navigation
+  bar.
 
 ### 0.8.8-beta.153: sealed messages that come over LoRa are opened
 

@@ -77,6 +77,10 @@ class FakeRRC:
         self.key_registered = {}        # http key -> the pub it registered (poll's "e2e" field)
         self.sign_key_answers = True    # False simulates an older Stump that doesn't sign answers
         self.key_answer_nick = None     # override the nick in an answer (to test the nick-match check)
+        self.boot = None                # "boot" in the poll and the send answer (Stump 1.0.0-beta.155)
+        self.held = {}                  # http key -> {message id: "ram"...}: sent, not read yet
+        self.hold_next = False          # the next sealed DM waits for its reader
+        self.lora_people = set()        # nicks (lower) reached over LoRa: "via"/"max" in /rrc/key
         self.fail_next_registers = 0    # >0: reject that many register POSTs (a transient first miss)
 
     def enable_hello(self):
@@ -152,6 +156,8 @@ class FakeRRC:
         addr = RNS.Destination.hash(ident, "lxmf", "delivery").hex()
         answer_nick = self.key_answer_nick or nick
         out = {"nick": answer_nick, "pub": pub, "addr": addr}
+        if (nick or "").lower() in self.lora_people:
+            out.update({"via": "lora", "max": 287})
         if self.sign_key_answers and n and self.node_ident:
             out["sig"] = self.node_ident.sign(f"stump-key-of:{n}:{answer_nick}:{pub}".encode("utf-8")).hex()
         return 200, out
@@ -273,6 +279,8 @@ class FakeRRC:
                 return [f"#{room}: " + ", ".join(x["nick"] for x in self.users.values() if x["room"] == room)], None
             if cmd in ("/msg", "/m", "/w"):
                 to, _, text = rest.partition(" ")
+                if to.lower() == "refused":
+                    return ["✗ too long for LoRa"], None
                 k = self._key_of(to.lstrip("~"))
                 if not k:
                     return [f"⊖ {to.lstrip('~')}"], None
@@ -362,6 +370,8 @@ class FakeRRC:
             return {"room": u["room"], "nick": u["nick"], "topic": self.topics[u["room"]],
                     "rooms": sorted(self.rooms), "messages": msgs, "dms": dms,
                     "users": [x["nick"] for x in self.users.values() if x["room"] == u["room"]], "stumps": [],
+                    **({"boot": self.boot} if self.boot else {}),
+                    "held": dict(self.held.get(key, {})),
                     "e2e": key in self.key_registered,          # our sealing key is still held (E2E over Wi-Fi)
                     "node": {"name": getattr(self, "node_name", "LaBuche Test"), "lxmf": self.node_lxmf},
                     **({"renamed": dict(self.renamed)} if self.renamed else {}),   # Stump 1.0.0-beta.25
@@ -750,6 +760,13 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
                 rrc.nick_chosen.add(key)        # its LoRa name: /auth alone completes the greeting
                 rrc.users[key]["nick"] = rrc.lora_names[key]
             out = {"replies": replies, "room": room}
+            if rrc.boot:
+                out["boot"] = rrc.boot
+            mine = [m for m in rrc.inbox.get(key, []) if m.get("to")]
+            if "\ne2e1:" in line and mine and replies and replies[0].startswith("[DM]"):
+                out["sent_id"] = mine[-1]["id"]
+                if rrc.hold_next:
+                    rrc.held.setdefault(key, {})[str(out["sent_id"])] = out["held"] = "ram"
             if rrc.hello(key):
                 out["hello"] = rrc.hello(key)
             self._json(out)

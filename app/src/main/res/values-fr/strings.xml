@@ -38,6 +38,8 @@
     <string name="delete_person_text">Tout supprimer. Ils reviennent s\'ils s\'annoncent ou écrivent.</string>
     <string name="direct_messages">Messages privés</string>
     <string name="discard">Annuler</string>
+    <string name="dm_sent">envoyé</string>
+    <string name="dm_unconfirmed">pas encore confirmé</string>
     <string name="dm_delivered">remis</string>
     <string name="dm_empty">Aucun message.</string>
     <string name="dm_failed">non envoyé : %1$s</string>
@@ -456,7 +458,8 @@
     <string name="e2e_locked">Chiffré de bout en bout : la Bûche ne peut pas lire vos messages. Le même code sur les deux écrans : personne entre vous.</string>
     <string name="e2e_mine_yes">La Bûche a votre clé</string>
     <string name="e2e_mine_no">La Bûche n\'a pas encore votre clé</string>
-    <string name="e2e_lora">Par LoRa en ce moment : la Bûche peut lire ces messages. Le chiffrement marche pour l\'instant par le Wi-Fi de la Bûche.</string>
+    <string name="e2e_plain_back">Ce que vous envoyez est scellé, mais pas son dernier message : la Bûche a pu le lire.</string>
+    <string name="e2e_lora">Par LoRa en ce moment : la Bûche peut lire ces messages. Ouvrez une fois cette conversation sur le Wi-Fi de la Bûche, et ce que vous envoyez par LoRa sera scellé aussi.</string>
     <string name="e2e_trust">Faire confiance à la nouvelle clé</string>
     <string name="e2e_unopened">🔒 Un message scellé est arrivé, mais il ne peut pas encore être ouvert. Ouvrez cette conversation sur le Wi-Fi de la Bûche pour obtenir sa clé.</string>
     <string name="e2e_waiting">En attente de sa clé…</string>

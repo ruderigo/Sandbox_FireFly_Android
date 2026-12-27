@@ -259,7 +259,7 @@ fun ColumnScope.FilesPane(key: String, shelf: JSONObject?, onShelf: (JSONObject)
                 modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp))
             Button(stringResource(R.string.files_bring), enabled = !busy) { pick.launch("*/*") }
         }
-    }
+    } else Spacer(Modifier.navigationBarsPadding())     // no bar of ours at the bottom: stop above the phone's
 }
 
 private fun classGlyph(c: String) = when (c) { "video" -> "▶"; "music" -> "♫"; "document" -> "¶"; "image" -> "▣"; else -> "◇" }

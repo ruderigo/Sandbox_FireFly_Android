@@ -185,7 +185,7 @@ fun PacketCounter(text: String) {
 /** Delivery glyphs, the same as FireFly on the handheld. */
 fun stateGlyph(state: String): String = when (state) {
     "pending" -> "…"; "stamping" -> "⚙"; "sending" -> "↑"; "sent" -> "✓"
-    "delivered" -> "✓✓"; "stored" -> "✓ node"; "failed" -> "✗"; else -> ""
+    "delivered" -> "✓✓"; "stored" -> "✓ node"; "unconfirmed" -> "✓?"; "failed" -> "✗"; else -> ""
 }
 
 @Composable

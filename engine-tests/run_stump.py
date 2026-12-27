@@ -76,7 +76,7 @@ check(any(e["type"] == "stump_dm" and e["nick"] == "alice" for e in events), "DM
 api.stump_send_dm(key, "alice", "merci alice")
 dm_state = lambda nick: [d for d in json.loads(api.stump_dm_thread(key, nick)) if d["outgoing"]][-1]
 check(dm_state("alice")["state"] == "pending", "sent DM shows pending first")
-wait(lambda: dm_state("alice")["state"] == "delivered", 30, "DM confirmed by the node's [DM] <me> echo")
+wait(lambda: dm_state("alice")["state"] == "sent", 30, "DM confirmed by the node's [DM] <me> echo")
 check(v()["nick"] == "Rod-Phone", f"learned exact nick from the echo: {v()['nick']}")
 api.stump_send_dm(key, "ghost", "anyone?")
 wait(lambda: dm_state("ghost")["state"] == "failed", 30, "DM to nobody: ⊖ marks it failed")
@@ -101,7 +101,7 @@ vid = api.stump_send_voice(key, "alice", 4, speech)
 vrow = lambda k, nick, i: next(d for d in json.loads(api.stump_dm_thread(k, nick)) if d["id"] == i)
 check(vrow(key, "alice", vid)["state"] == "pending" and vrow(key, "alice", vid)["body"] == "♪ 5.0 s",
       "voice DM shows pending, labelled like the node does (♪ 5.0 s)")
-wait(lambda: vrow(key, "alice", vid)["state"] == "delivered", 60, "confirmed by [DM] <me>: ♪ 5.0 s")
+wait(lambda: vrow(key, "alice", vid)["state"] == "sent", 60, "confirmed by [DM] <me>: ♪ 5.0 s")
 # (sent only after the first is confirmed: on LoRa a short one-packet note can overtake a long one)
 fast = api.stump_send_voice(key, "alice", 4, speech[:300])               # 2.0 s, within 5 s: too fast
 wait(lambda: vrow(key, "alice", fast)["state"] == "failed", 60, "a second note within 5 s: ⧗ fails it")
@@ -113,7 +113,7 @@ time.sleep(5.5)                                                       # the node
 ov = api.stump_send_voice(key, "alice", 16, opus_note)
 api.stump_command(key, "/help")          # a sentence right after: must not be taken for a refusal
 check(vrow(key, "alice", ov)["body"] == "♪ 5.0 s", "Opus voice DM labelled from its Ogg pages: ♪ 5.0 s")
-wait(lambda: vrow(key, "alice", ov)["state"] == "delivered", 90, "Opus voice DM over the mesh, ~3.4 KB: confirmed")
+wait(lambda: vrow(key, "alice", ov)["state"] == "sent", 90, "Opus voice DM over the mesh, ~3.4 KB: confirmed")
 inc_opus = lambda k: [d for d in json.loads(api.stump_dm_thread(k, "alice")) if not d["outgoing"] and d.get("audio_mode") == 16]
 wait(lambda: inc_opus(key), 90, "alice's Opus reply arrives with its audio field")
 check(api.stump_dm_audio(inc_opus(key)[0]["id"]) == opus_note and inc_opus(key)[0]["audio_playable"]
@@ -190,17 +190,17 @@ check(sum(1 for l in w()["lines"] if l["body"] == "hello from wifi") == 1, "exac
 wait(lambda: any(t["nick"] == "alice" for t in w()["threads"]), 15, "incoming DM from the poll's dms list")
 api.stump_send_dm(wkey, "alice", "hi alice")
 wdm = lambda nick: [d for d in json.loads(api.stump_dm_thread(wkey, nick)) if d["outgoing"]][-1]
-wait(lambda: wdm("alice")["state"] == "delivered", 15, "DM confirmed by the /rrc/send reply")
+wait(lambda: wdm("alice")["state"] == "sent", 15, "DM confirmed by the /rrc/send reply")
 api.stump_send_dm(wkey, "nobody", "x")
 wait(lambda: wdm("nobody")["state"] == "failed", 15, "⊖ reply fails the DM")
 print("-- voice DMs over Wi-Fi")
 wv = api.stump_send_voice(wkey, "alice", 4, speech)
-wait(lambda: vrow(wkey, "alice", wv)["state"] == "delivered", 30, "voice DM over /rrc/voice: confirmed")
+wait(lambda: vrow(wkey, "alice", wv)["state"] == "sent", 30, "voice DM over /rrc/voice: confirmed")
 wait(lambda: inc(wkey), 30, "alice's voice reply: in the poll, frames fetched from /rrc/voice?id=")
 check(len(api.stump_dm_audio(inc(wkey)[0]["id"])) == 750 and inc(wkey)[0]["audio_playable"], "...playable, 750 bytes")
 time.sleep(5.5)
 wo = api.stump_send_voice(wkey, "alice", 16, opus_note)
-wait(lambda: vrow(wkey, "alice", wo)["state"] == "delivered", 30, "Opus voice DM over /rrc/voice: confirmed")
+wait(lambda: vrow(wkey, "alice", wo)["state"] == "sent", 30, "Opus voice DM over /rrc/voice: confirmed")
 wait(lambda: inc_opus(wkey), 30, "alice's Opus reply: fetched from /rrc/voice?id=, playable")
 time.sleep(5.5)
 api.stump_join(wkey, "lounge")

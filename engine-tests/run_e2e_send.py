@@ -57,7 +57,7 @@ app_pub = c.identity.get_public_key().hex()
 
 bob, bob_addr = person("bob")
 i = api.stump_send_dm(key, "bob", "salut bob, ça va?")
-check("sent and confirmed", wait(lambda: dm(i)["state"] == "delivered"), dm(i))
+check("sent and confirmed", wait(lambda: dm(i)["state"] == "sent"), dm(i))
 check("the Stump passed on sealed text only", len(got("bob")) == 1 and got("bob")[0].startswith("e2e1:"), got("bob"))
 check("...and never saw the words", not any("salut bob" in l for _, l in rrc.sent_log), rrc.sent_log)
 o = e2e.unseal(bob, got("bob")[0], from_pub_hex=app_pub)
@@ -72,7 +72,7 @@ check("the conversation says locked, and the Stump has our key",
       (lambda s: s["state"] == "locked" and s["mine"])(json.loads(api.stump_dm_e2e(key, "bob"))))
 
 i = api.stump_send_dm(key, "alice", "hello alice")
-check("no key: sent as is", wait(lambda: dm(i)["state"] == "delivered")
+check("no key: sent as is", wait(lambda: dm(i)["state"] == "sent")
       and any(l == "/msg alice hello alice" for _, l in rrc.sent_log), (dm(i), rrc.sent_log[-1:]))
 check("...and the conversation says not secure", json.loads(api.stump_dm_e2e(key, "alice"))["state"] == "not_secure")
 
@@ -92,8 +92,48 @@ api.stump_dm_trust(key, "bob", st["new_pub"])
 check("once trusted, it's shown", wait(lambda: "it's me, new phone" in shown("bob")), shown("bob"))
 time.sleep(4)
 i = api.stump_send_dm(key, "bob", "welcome back")
-check("...and ours goes, sealed to the new key", wait(lambda: dm(i)["state"] == "delivered")
+check("...and ours goes, sealed to the new key", wait(lambda: dm(i)["state"] == "sent")
       and e2e.unseal(bob2, got("bob")[-1], from_pub_hex=app_pub)["text"] == "welcome back", dm(i))
+
+# --- "sent", then "delivered" only when the Stump says it was read ---
+rrc.boot = "aaaa0001"
+time.sleep(4)
+rrc.hold_next = True
+i = api.stump_send_dm(key, "bob", "are you there?")
+check("kept for bob: sent", wait(lambda: dm(i)["state"] == "sent"), dm(i))
+time.sleep(5)
+check("...still only sent while the Stump keeps it", dm(i)["state"] == "sent", dm(i))
+rrc.held[K].clear()
+check("...delivered once he read it", wait(lambda: dm(i)["state"] == "delivered"), dm(i))
+
+i = api.stump_send_dm(key, "bob", "lost in a reboot")
+wait(lambda: dm(i)["state"] == "sent")
+time.sleep(3)
+with rrc.lock:                                          # the Stump restarts: new run, numbers from 1, memory gone
+    rrc.boot, rrc.next_id = "bbbb0002", 0
+    rrc.held.clear(); rrc.inbox.clear()
+    for r in rrc.rooms: rrc.rooms[r] = []
+    rrc.key_registered.clear()
+    rrc._post("main", "bob", "back after the reboot")
+deliver(e2e.seal(bob2, app_pub, c.address, bob2_addr, "new number, low id", time.time()), "bob")
+check("after a reboot, what comes under low numbers shows", wait(lambda: "new number, low id" in shown("bob")), shown("bob"))
+check("...once", shown("bob").count("new number, low id") == 1)
+time.sleep(4)
+check("...and what the reboot lost never says delivered", dm(i)["state"] == "sent", dm(i))
+rrc.hold_next = False
+
+# --- someone on LoRa: a long text goes in pieces, each sealed ---
+eve, _ = person("eve"); rrc.lora_people.add("eve")
+long = " ".join(f"mot{n}" for n in range(90))
+i = api.stump_send_dm(key, "eve", long)
+check("long, to someone on LoRa: sent", wait(lambda: dm(i)["state"] == "sent"), dm(i))
+parts = [e2e.unseal(eve, b, from_pub_hex=app_pub)["text"] for b in got("eve")]
+check("...in pieces of one packet, nothing lost", len(parts) > 1 and " ".join(parts) == long
+      and all(len(p.encode()) <= 287 for p in parts), parts)
+person("refused")
+i = api.stump_send_dm(key, "refused", "hi")
+check("refused by the Stump: not sent, with its reason",
+      wait(lambda: dm(i)["state"] == "failed") and "too long for LoRa" in dm(i)["reason"], dm(i))
 
 print("ALL E2E-SEND TESTS PASSED" if fails == 0 else f"{fails} E2E-SEND TEST(S) FAILED")
 sys.exit(1 if fails else 0)

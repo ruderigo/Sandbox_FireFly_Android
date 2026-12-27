@@ -18,6 +18,20 @@ import base64
 
 PREFIX = "e2e1:"
 MAX_SEALED = 1900       # what a Stump takes, sealed
+MAX_LORA_TEXT = 287     # UTF-8 bytes of text in one packet to a person's address (Stump beta.156)
+
+
+def cut(text, limit=MAX_LORA_TEXT):
+    """A text in pieces of at most `limit` UTF-8 bytes, cut at a space where there's one near."""
+    out, rest = [], text.strip()
+    while len(rest.encode("utf-8")) > limit:
+        head = rest.encode("utf-8")[:limit].decode("utf-8", "ignore")
+        space = max(head.rfind(" "), head.rfind("\n"))
+        if space > len(head) // 2:
+            head = head[:space]
+        out.append(head.rstrip())
+        rest = rest[len(head):].lstrip()
+    return out + ([rest] if rest else [])
 _MAX_SEALED = 1900          # the Stump's limit once sealed (memo); 400 chars typed
 
 

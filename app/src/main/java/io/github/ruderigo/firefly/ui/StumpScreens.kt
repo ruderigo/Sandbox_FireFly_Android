@@ -568,7 +568,8 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
     }
     deleting?.let { nick -> ConfirmStumpDmDelete(nick, onDismiss = { deleting = null }) { Engine.fire("stump_dm_delete", key, nick); deleting = null } }
     blocking?.let { nick -> ConfirmStumpBlock(nick, onDismiss = { blocking = null }) { Engine.fire("stump_block_nick", key, nick); blocking = null } }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+    // The end of the list, with the nick field, stops above the phone's navigation bar (and the keyboard).
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
         item { Text(stringResource(R.string.direct_messages), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp)) }
         if (threads.isEmpty()) item { Empty(stringResource(R.string.no_dms)) }
         items(threads, key = { "t" + it.optString("nick") }) { t ->
@@ -641,7 +642,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
         var e2e by remember(key, nick) { mutableStateOf<JSONObject?>(null) }
         val route = node.optJSONObject("reach")?.optString("state")     // Wi-Fi or LoRa now: the status follows it
         var trusted by remember(key, nick) { mutableStateOf(0) }
-        LaunchedEffect(key, nick, route, trusted) {
+        LaunchedEffect(key, nick, route, trusted, msgs.size) {
             // Asked again while it's open: soon until both keys are in place, then now and then.
             while (true) {
                 try { e2e = withContext(Dispatchers.IO) { Engine.obj("stump_dm_e2e", key, nick) } }
@@ -674,7 +675,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                                 style = MaterialTheme.typography.labelSmall.copy(color = Amber.Error))
                     } else Box(Modifier.widthIn(max = 320.dp).clip(Large).background(Amber.Panel)
                         .border(1.dp, Amber.DmBody.copy(alpha = if (mine) 0.5f else 0.25f), Large)
-                        .clickable(enabled = mine && m.optString("state") == "failed") {
+                        .clickable(enabled = mine && m.optString("state") in listOf("failed", "unconfirmed")) {
                             Engine.fire("stump_send_dm", key, nick, m.optString("body"))      // send it again
                         }.padding(10.dp)) {
                         if (m.optString("state") == "sealed")       // it came sealed, and we don't have their key (yet)
@@ -684,7 +685,10 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                     val state = m.optString("state")
                     val meta = clock(m.optDouble("ts")) + if (mine) "  " + when (state) {
                         "pending" -> stringResource(R.string.dm_pending)
+                        "sent" -> stringResource(R.string.dm_sent)
                         "delivered" -> stringResource(R.string.dm_delivered)
+                        "unconfirmed" -> stringResource(R.string.dm_unconfirmed) +
+                            (if (m.isNull("audio_mode")) "  " + stringResource(R.string.tap_to_resend) else "")
                         "failed" -> stringResource(R.string.dm_failed, m.optString("reason")) +
                             (if (m.isNull("audio_mode")) "  " + stringResource(R.string.tap_to_resend) else "")
                         else -> ""
@@ -717,8 +721,9 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val state = s.optString("state")
     val mine = s.optBoolean("mine")
-    // 🔒 only when both ways are sealed: we have their key, and the Stump gives them ours.
-    val glyph = when { state == "waiting" -> "⏳"; state == "locked" && mine -> "🔒"; else -> "⚠" }
+    val plain = s.optBoolean("plain")       // their last message came unsealed
+    // 🔒 only when both ways are sealed: we have their key, they have ours, and they use it.
+    val glyph = when { state == "waiting" -> "⏳"; state == "locked" && mine && !plain -> "🔒"; else -> "⚠" }
     val color = when (state) { "waiting" -> Amber.Muted; "locked", "lora" -> Amber.Ember; else -> Amber.Error }
     val title = stringResource(R.string.e2e_title)
     Text(glyph, style = MaterialTheme.typography.titleLarge.copy(color = color),
@@ -730,7 +735,7 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
         text = {
             Column {
                 Text(stringResource(when (state) {
-                    "locked" -> R.string.e2e_locked
+                    "locked" -> if (plain) R.string.e2e_plain_back else R.string.e2e_locked
                     "waiting" -> R.string.e2e_waiting
                     "changed" -> R.string.e2e_changed
                     "lora" -> R.string.e2e_lora
@@ -743,7 +748,7 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
                 }
                 // Our own key: without it on the Stump, the other side shows "not secure".
                 val why = s.optString("mine_why")
-                if (state != "lora") Text(if (mine) stringResource(R.string.e2e_mine_yes)
+                if (state != "lora" && s.optString("via") != "lora") Text(if (mine) stringResource(R.string.e2e_mine_yes)
                      else stringResource(R.string.e2e_mine_no) + (if (why.isNotBlank()) " ($why)" else ""),
                     modifier = Modifier.padding(top = 12.dp),
                     style = MaterialTheme.typography.bodySmall.copy(color = if (mine) Amber.Muted else Amber.Error))

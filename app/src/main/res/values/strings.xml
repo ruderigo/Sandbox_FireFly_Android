@@ -38,6 +38,8 @@
     <string name="delete_person_text">Delete everything with them. They come back if they announce or write.</string>
     <string name="direct_messages">Direct messages</string>
     <string name="discard">Discard</string>
+    <string name="dm_sent">sent</string>
+    <string name="dm_unconfirmed">no confirmation yet</string>
     <string name="dm_delivered">delivered</string>
     <string name="dm_empty">No messages yet.</string>
     <string name="dm_failed">not sent: %1$s</string>
@@ -456,7 +458,8 @@
     <string name="e2e_locked">End-to-end encrypted: the Stump can\'t read your messages. The same code on both screens means nobody is in between.</string>
     <string name="e2e_mine_yes">The Stump has your key</string>
     <string name="e2e_mine_no">The Stump doesn\'t have your key yet</string>
-    <string name="e2e_lora">Going over LoRa now: the Stump can read these messages. Encryption works on the Stump\'s Wi-Fi for now.</string>
+    <string name="e2e_plain_back">What you send is sealed, but their last message wasn\'t: the Stump could read it.</string>
+    <string name="e2e_lora">Going over LoRa now: the Stump can read these messages. Open this conversation once on the Stump\'s Wi-Fi, and what you send over LoRa will be sealed too.</string>
     <string name="e2e_trust">Trust the new key</string>
     <string name="e2e_unopened">🔒 A sealed message came, but it can\'t be opened yet. Open this conversation on the Stump\'s Wi-Fi to get their key.</string>
     <string name="e2e_waiting">Waiting for their key…</string>

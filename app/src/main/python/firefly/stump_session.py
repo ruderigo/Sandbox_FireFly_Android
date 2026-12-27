@@ -40,6 +40,7 @@ HELLO_WAIT_S = 25                   # how long a line waits for the greeting bef
 GREET_EVERY_S = 20                  # at most one greeting this often, if the Stump keeps asking
 BUSY = 503                          # Stump 1.0.0-beta.24: full right now, "Retry-After: 2"
 BUSY_RETRY_S = 2
+DIRECT_FROM_BETA = 156      # a Stump that carries messages to and from its people's own addresses
 BUSY_TRIES = 3
 SLOW_WINDOW_S = 60                  # a ⧗ answers something we sent within this
 MOVE_WINDOW_S = 60        # a move's own "✓ me" arrives within this; our lines sent this recently can be re-filed
@@ -196,7 +197,8 @@ class WifiPipe:
         return None
 
     def send_dm(self, nick, text, dm_id, ts):
-        """A private message: sealed just before it leaves, when we have the person's key."""
+        """A private message: sealed just before it leaves, when we have the person's key (in
+        pieces for someone on LoRa: one packet each)."""
         self.outq.put(("dm", nick, text, dm_id, ts))
         return None
 
@@ -284,6 +286,7 @@ class WifiPipe:
     def _send_one(self, line):
         item = line                             # as queued: resent as is if the Stump moved
         dm_id = sealed = None
+        kept = {}                               # message ids the Stump gave our pieces -> still waiting there?
         if isinstance(line, tuple) and line[0] == "dm":     # ("dm", nick, text, dm_id, ts)
             _, nick, text, dm_id, ts = line
             line = f"/msg {nick} {text}"        # (what our own bookkeeping goes by; sealed below)
@@ -302,14 +305,21 @@ class WifiPipe:
             return
         if dm_id is not None:
             try:
-                sealed, copy, refused = self.session.seal_dm(nick, text, ts)
+                pieces, refused = self.session.seal_dm(nick, text, ts)
             except Exception as ex:
-                sealed, copy, refused = None, None, f"couldn't be sealed ({ex})"[:160]
+                pieces, refused = None, f"couldn't be sealed ({ex})"[:160]
             if refused:                         # never sent unsealed instead
                 self.session.dm_failed(dm_id, f"not sent: {refused}")
                 return
-            if sealed:                          # the second line: our own copy, which the Stump keeps
+            for i, (sealed, copy) in enumerate(pieces or []):
+                # The second line: our own copy, which the Stump keeps.
                 body_bytes = f"/msg {nick} {sealed}\n{copy}".encode("utf-8")
+                if i < len(pieces) - 1:         # (the last one goes the usual way, below)
+                    why = self._send_piece(path, body_bytes, sealed, kept)
+                    if why:
+                        self.session.dm_failed(dm_id, f"not sent whole: {why}" if i else f"not sent: {why}")
+                        return
+        asked = time.time()
         try:
             status, body = self._call("POST", path, body_bytes, content_type=ctype)
             if status == 200 and not greeting_line and b'"hello_required"' in body:
@@ -329,10 +339,17 @@ class WifiPipe:
                                                "tap Verify me, then send again", sent=line, unsent=True)
                 else:
                     replies = data.get("replies") or []
+                    self.session.on_boot(data.get("boot"))
                     if sealed:                  # it confirms with the sealed text: that's this message
                         left = [r for r in replies if not str(r).endswith(sealed)]
+                        no = next((str(r) for r in left if str(r).startswith("✗")), None)
                         if len(left) < len(replies):
-                            self.session.dm_delivered(dm_id)
+                            if data.get("sent_id"):
+                                kept[data["sent_id"]] = bool(data.get("held"))
+                            self.session.dm_sent(dm_id, kept, asked)
+                        elif no:                # refused, with its reason
+                            self.session.dm_failed(dm_id, no.lstrip("✗ "))
+                            left.remove(no)
                         replies = left
                     self.session.on_http_replies(replies, data.get("room"), sent=line,
                                                  hello=data.get("hello"))
@@ -352,6 +369,23 @@ class WifiPipe:
             if not self._resend_elsewhere(item, line):
                 self.session.on_http_error(f"not sent: {net_reason(str(e))}", sent=line, unsent=True)
         self.wake.set()                 # see our line / its effects on the next poll, now
+
+    def _send_piece(self, path, body, sealed, kept):
+        """One piece of a long sealed message, before the last. -> None once the Stump took it, or why not."""
+        for _ in range(BUSY_TRIES):
+            status, raw = self._call("POST", path, body)
+            if status != BUSY:
+                break
+            time.sleep(BUSY_RETRY_S)
+        if status != 200:
+            return net_reason(raw) if status < 0 else f"HTTP {status}"
+        data = json.loads(raw.decode("utf-8") or "{}")
+        replies = [str(r) for r in data.get("replies") or []]
+        if not any(r.endswith(sealed) for r in replies):
+            return (replies[0].lstrip("✗ ") if replies else "the Stump didn't take it")[:200]
+        if data.get("sent_id"):
+            kept[data["sent_id"]] = bool(data.get("held"))
+        return None
 
     def hello(self, identity, name, prefer, known_lxmf=None):
         """/hello (Stump 1.0.0-beta.32): both sides prove who they are, in one exchange.
@@ -432,11 +466,12 @@ class WifiPipe:
             ok = False
             try:
                 room = urllib.parse.quote(self.session.room or "main", safe="")
+                asked = time.time()
                 status, body = self._call("GET", f"/rrc/poll?room={room}&since={self.since}", timeout_ms=10000)
                 if status == 200:
                     data = json.loads(body.decode("utf-8"))
                     ids = [m.get("id", 0) for m in (data.get("messages") or []) + (data.get("dms") or [])]
-                    self.session.on_http_poll(data)
+                    self.session.on_http_poll(data, asked)
                     if self.rewind:
                         # The Stump restarted: its messages are numbered from 1 again, below
                         # the number we were asking after (Nov 30: nothing showed until they
@@ -562,6 +597,8 @@ class StumpSession:
         self.hello_v2 = False               # this Stump speaks /hello (beta.32)
         self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
         self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
+        self.boot = None                    # the Stump's current run (its poll, from 1.0.0-beta.155)
+        self._held_dms = {}                 # our DMs it keeps for their reader: id here -> (its ids, since)
         self._e2e_registering = False       # a registration attempt is in flight (don't pile up threads)
         self._e2e_misses = 0                # failed attempts in a row, and when the next may start
         self._e2e_next_try = 0.0
@@ -878,6 +915,10 @@ class StumpSession:
             return None
         ts = time.time()
         dm_id = self.store.add_dm(self.key, nick, True, text, "pending", ts=ts)
+        person = self.direct_person(nick)
+        if person:                              # LoRa, and we know who they are: straight to them, sealed
+            self.core.send_direct(dm_id, person["addr"], person["pub"], text)
+            return dm_id
         self.last_sent = {"kind": "dm", "id": dm_id, "text": text, "at": ts}
         if hasattr(self.pipe, "send_dm"):
             msg_id = self.pipe.send_dm(nick, text, dm_id, ts)       # Wi-Fi: sealed on its way out
@@ -887,31 +928,73 @@ class StumpSession:
             self.store.update_dm(dm_id, msg_id=msg_id)
         return dm_id
 
+    def direct_person(self, nick):
+        """Over LoRa: this person's key, when we may write to their own address. Only a key the
+        Stump gave us over Wi-Fi: a name in an announce proves nothing. And only by a Stump that
+        carries it (1.0.0-beta.156). -> {pub, addr} or None."""
+        if self.pipe.kind != MESH:
+            return None
+        nick, keys = (nick or "").lstrip("~"), self.core.same_stump(self.key)
+        if not any((stump.release_beta((self.store.stump_node(k) or {}).get("release")) or 0) >= DIRECT_FROM_BETA
+                   for k in keys):
+            return None
+        return next((row for row in (self.store.stump_key(k, nick) for k in keys) if row), None)
+
     def seal_dm(self, nick, text, ts):
-        """-> (sealed, our own sealed copy, None), (None, None, None) when this person has no key
-        (it goes as is, and the conversation says so), or (None, None, why it mustn't go)."""
+        """-> ([(sealed, our own sealed copy), ...], None): one, or several for someone on LoRa;
+        (None, None) when this person has no key (it goes as is, and the conversation says so);
+        or (None, why it mustn't go)."""
         for _ in range(12):                     # their Stump may still be asked for the key
             st = self.ensure_peer_key(nick)
             if st["state"] != "waiting":
                 break
             time.sleep(1.5)
         if st["state"] == "changed":
-            return None, None, "their key changed. Tap the ⚠ at the top, compare the code, then send again"
+            return None, "their key changed. Tap the ⚠ at the top, compare the code, then send again"
         if st.get("warn"):
-            return None, None, st["warn"]
+            return None, st["warn"]
         if st["state"] == "waiting" and not st.get("asking"):
-            return None, None, "couldn't ask the Stump for their key; tap to send again"
+            return None, "couldn't ask the Stump for their key; tap to send again"
         if st["state"] != "locked":
-            return None, None, None
+            return None, None
         me, mine = self.core.identity, self.core.identity.get_public_key().hex()
-        sealed = e2e.seal(me, st["pub"], e2e.addr_for(st["pub"]), self.core.address, text, ts)
-        if len(sealed) > e2e.MAX_SEALED:
-            return None, None, "too long to seal: make it shorter"
-        return sealed, e2e.seal(me, mine, self.core.address, self.core.address, text, ts), None
+        addr, out = e2e.addr_for(st["pub"]), []
+        for i, piece in enumerate(e2e.cut(text, int(st["max"])) if st.get("max") else [text]):
+            at = ts + i / 1000                  # (each its own time: two equal pieces aren't a repeat)
+            out.append((e2e.seal(me, st["pub"], addr, self.core.address, piece, at),
+                        e2e.seal(me, mine, self.core.address, self.core.address, piece, at)))
+            if len(out[-1][0]) > e2e.MAX_SEALED:
+                return None, "too long to seal: make it shorter"
+        return out, None
 
     @_while_open
-    def dm_delivered(self, dm_id):
-        self.store.update_dm(dm_id, state="delivered")
+    def dm_sent(self, dm_id, kept, asked):
+        """The Stump took it. `kept`: its message ids, and whether they wait for their reader there."""
+        waiting = {str(i) for i, held in kept.items() if held}
+        if waiting:
+            self._held_dms[dm_id] = (waiting, time.time())
+        self.store.update_dm(dm_id, state="sent")
+
+    def _still_held(self, held, asked):
+        """What the Stump still keeps for someone (its poll): one that's gone from there was given
+        to them. A poll that left before the message can't tell."""
+        for dm_id, (ids, since) in list(self._held_dms.items()):
+            if asked > since and not any(str(i) in held for i in ids):
+                self._held_dms.pop(dm_id, None)
+                self.store.update_dm(dm_id, state="delivered")
+
+    @_while_open
+    def on_boot(self, boot):
+        """The Stump started again (Stump 1.0.0-beta.155): its numbers start from 1, and what it
+        kept in memory is gone, so nothing says our waiting messages arrived. -> True if it did."""
+        if not boot or boot == self.boot:
+            return False
+        first, self.boot = self.boot is None, boot
+        if first:
+            return False
+        self._held_dms.clear()
+        self._poll_from_zero()
+        return True
 
     @_while_open
     def dm_failed(self, dm_id, why):
@@ -921,7 +1004,9 @@ class StumpSession:
         """The person compared the code and takes this new key: the one they were shown, no other.
         What came sealed with it meanwhile is opened now."""
         nick = (nick or "").lstrip("~")
-        self.store.replace_stump_key(self.key, nick, pub, e2e.addr_for(pub))
+        addr = e2e.addr_for(pub)
+        self.store.replace_stump_key(self.key, nick, pub, addr)
+        self.core.know_person(addr, pub)
         self._open_waiting(nick)
 
     def _unseal_from(self, nick, blob):
@@ -1015,8 +1100,10 @@ class StumpSession:
         status, now_held = self.store.remember_stump_key(self.key, nick, pub, addr)
         if status == "changed":
             return {"state": "changed", "code": self._safety_code(pub), "new_pub": pub, "old_pub": now_held}
+        self.core.know_person(addr, pub)
         self._open_waiting(nick)
-        return {"state": "locked", "code": self._safety_code(pub), "pub": pub, "addr": addr}
+        return {"state": "locked", "code": self._safety_code(pub), "pub": pub, "addr": addr,
+                "max": ans.get("max") if isinstance(ans.get("max"), int) and ans["max"] > 0 else None}
 
     def send_voice_dm(self, nick, mode, data):
         """A voice note as a DM, relayed by the node: Opus or Codec 2, as for any chat.
@@ -1354,9 +1441,13 @@ class StumpSession:
 
     # ------------------------------------------------------------ incoming: wifi
     @_while_open
-    def on_http_poll(self, data):
+    def on_http_poll(self, data, asked=None):
         self.polled_at = time.time()
         self.set_online(True)
+        if self.on_boot(data.get("boot")):
+            data["messages"] = data["dms"] = []     # cut at a number from before: all of them come again
+        if "held" in data:
+            self._still_held(data["held"] or {}, asked or time.time())
         if data.get("hello") == "required":
             # Nothing to read until we've said who we are (no messages, people or rooms in this
             # answer): keep what we show, and greet. Not a sign of anything wrong.
@@ -1767,8 +1858,9 @@ class StumpSession:
                 want = _seconds(text)
                 match = min(voice, key=lambda dm: abs(_seconds(dm["body"]) - want))
         if match is not None:
-            # The node's echo of our own DM: a recipient by that name exists.
-            self.store.update_dm(match["id"], state="delivered")
+            # The node's echo of our own DM: a recipient by that name exists, and the Stump has it.
+            # Whether they got it, it doesn't say (Dec 26: three were "delivered" and never shown).
+            self.store.update_dm(match["id"], state="sent")
             self.voice_sent_at.pop(match["id"], None)
             if not self.nick or self.nick != author:
                 self.nick = author          # the first confirmation shows our exact nick
@@ -1792,6 +1884,7 @@ class StumpSession:
     def _incoming_dm(self, nick, text, ts=None, audio=None):
         nick = nick.lstrip("~")
         nick = self._thread_for_stump(nick) or nick     # the Stump answering: in its thread, not a new person
+        sealed = e2e.is_sealed(text)
         if e2e.is_sealed(text):
             # A sealed DM: opened with our key, and signed by the key we trust for this nick, or
             # its text isn't shown. It may come over LoRa, sealed by a browser that knows our key.
@@ -1816,7 +1909,7 @@ class StumpSession:
                     return                  # shown before the app restarted, or it came by the other way
         if self.core.stump_blocks(self.key, nick):
             return                          # blocked here: dropped, no notification
-        self.store.add_dm(self.key, nick, False, text, "received", unread=True, ts=ts, audio=audio)
+        self.store.add_dm(self.key, nick, False, text, "received", unread=True, ts=ts, audio=audio, sealed=int(sealed))
         self.core.emit({"type": "stump_dm", "node": self.key, "nick": nick, "text": text,
                         "node_name": (self.store.stump_node(self.key) or {}).get("name")})
 

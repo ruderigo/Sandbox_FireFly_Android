@@ -137,6 +137,10 @@ class Store:
             for col, kind in (("audio_mode", "INTEGER"), ("audio", "BLOB"), ("audio_ms", "INTEGER")):
                 if col not in cols:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+        if "sealed" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_dms)")}:
+            self.db.execute("ALTER TABLE stump_dms ADD COLUMN sealed INTEGER")     # received: 1 sealed, 0 not
+        # Still waiting when the app last stopped: nobody is left to hear a confirmation.
+        self.db.execute("UPDATE stump_dms SET state='unconfirmed' WHERE outgoing=1 AND state='pending'")
         if "lxmf" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_nodes)")}:
             self.db.execute("ALTER TABLE stump_nodes ADD COLUMN lxmf TEXT")
         for col in ("auth_boot", "release"):
@@ -463,15 +467,38 @@ class Store:
         return rows[::-1]
 
     # ---------------------------------------------------------------- stump DMs
-    def add_dm(self, node, nick, outgoing, body, state, msg_id=None, unread=False, ts=None, audio=None):
+    def add_dm(self, node, nick, outgoing, body, state, msg_id=None, unread=False, ts=None, audio=None, sealed=None):
         audio_mode, audio_bytes = audio if audio else (None, None)
         cur = self._write(
-            "INSERT INTO stump_dms(node, nick, outgoing, body, ts, state, msg_id, unread, audio_mode, audio, audio_ms)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO stump_dms(node, nick, outgoing, body, ts, state, msg_id, unread, audio_mode, audio, audio_ms,"
+            " sealed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (node, nick, 1 if outgoing else 0, body, ts or time.time(), state, msg_id, 1 if unread else 0,
              audio_mode, sqlite3.Binary(audio_bytes) if audio_bytes is not None else None,
-             _voice_ms(audio_mode, audio_bytes)))
+             _voice_ms(audio_mode, audio_bytes), sealed))
         return cur.lastrowid
+
+    def last_received_plain(self, node, nick):
+        """Did their last text here come unsealed (the Stump could read it)?"""
+        nodes, q = self._nodes(node)
+        rows = self._read(f"SELECT sealed FROM stump_dms WHERE node IN ({q}) AND nick=? AND outgoing=0"
+                          " AND audio_mode IS NULL ORDER BY id DESC LIMIT 1", (*nodes, nick))
+        return bool(rows) and rows[0]["sealed"] == 0
+
+    def stump_people(self):
+        return self._read("SELECT node, nick, pub, addr FROM stump_keys")
+
+    def person_at(self, addr):
+        """The Stump conversation of the person with this LXMF address: where we last wrote with
+        them. -> {node, nick, pub, at (0: no message there yet)} or None."""
+        rows = self._read("SELECT k.node, k.nick AS low, k.pub, d.nick, d.ts AS at FROM stump_keys k LEFT JOIN stump_dms d"
+                          " ON d.id = (SELECT id FROM stump_dms x WHERE x.node=k.node AND LOWER(x.nick)=k.nick"
+                          " ORDER BY ts DESC LIMIT 1) WHERE k.addr=? ORDER BY COALESCE(d.ts, 0) DESC, k.first_ts DESC LIMIT 1", (addr,))
+        return {"node": rows[0]["node"], "nick": rows[0]["nick"] or rows[0]["low"], "pub": rows[0]["pub"],
+                "at": rows[0]["at"] or 0} if rows else None
+
+    def last_message_at(self, peer):
+        rows = self._read("SELECT MAX(ts) AS t FROM messages WHERE peer=?", (peer,))
+        return (rows[0]["t"] if rows else 0) or 0
 
     def has_dm(self, node, nick, body, ts):
         """Is this received message stored already? (A sealed one carries its writer's exact time.)"""
@@ -496,7 +523,7 @@ class Store:
                           " ORDER BY id", (*nodes, nick))
 
     def open_sealed(self, dm_id, body, ts):
-        self._write("UPDATE stump_dms SET body=?, ts=?, state='received', reason=NULL WHERE id=?", (body, ts, dm_id))
+        self._write("UPDATE stump_dms SET body=?, ts=?, state='received', reason=NULL, sealed=1 WHERE id=?", (body, ts, dm_id))
 
     def drop_dm(self, dm_id):
         self._write("DELETE FROM stump_dms WHERE id=?", (dm_id,))

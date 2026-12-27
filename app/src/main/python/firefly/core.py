@@ -25,7 +25,7 @@ import LXMF
 from LXMF.LXMessage import LXMessage
 from LXMF.LXMRouter import LXMRouter
 
-from . import stump, ztext
+from . import e2e, stump, ztext
 from .radio import RadioManager
 from .settings import Paths, Settings
 from .store import Store
@@ -151,6 +151,8 @@ class Core:
         self.router.get_announce_app_data = lambda h: stump.with_app_tag(
             lxmf_app_data(h), self.app_tag, {"z": 1} if self.settings["packed_text"] else None)
         self.local = self.router.register_delivery_identity(self.identity, display_name=s["display_name"])
+        for p in self.store.stump_people():         # their messages can be checked from the start
+            self.know_person(p["addr"], p["pub"])
         self._stamp_in_background()
         self.router.register_delivery_callback(self._on_message)
         for b in self.store.blocked():
@@ -941,6 +943,9 @@ class Core:
         text = text.rstrip()
         if (not text and not audio) or peer_hex in self.blocked:
             return None
+        if (method == "auto" and not audio and not title and not self.is_stump(peer_hex)
+                and len(text.encode("utf-8")) > e2e.MAX_LORA_TEXT and self._takes_one_packet(peer_hex)):
+            return [self.send(peer_hex, t, method="opportunistic") for t in e2e.cut(text)][-1]
         msg_id = self.store.add_message(peer_hex, True, text, "pending", title=title, audio=audio)
         threading.Thread(target=self._send_worker,
                          args=(msg_id, peer_hex, text, method, title, allow_propagation, audio),
@@ -1045,6 +1050,78 @@ class Core:
         self.store.update_message(msg_id, lxm_hash=lxm.hash.hex() if lxm.hash else None,
                                   method=_method_name(lxm.method))
 
+    # ---------------------------------------------------------------- people of a Stump, by their own address
+    def know_person(self, addr, pub):
+        """Hand Reticulum a person's key (from their Stump, checked): we can write to them, and
+        check what they sign, before any announce of theirs."""
+        try:
+            if not self._identity_known(addr) and stump.identity_for(addr, bytes.fromhex(pub)) is not None:
+                RNS.Identity.remember(None, bytes.fromhex(addr), bytes.fromhex(pub), None)
+        except Exception as e:
+            RNS.log(f"key of {addr[:8]} not kept: {e}", RNS.LOG_DEBUG)
+
+    def send_direct(self, dm_id, addr, pub, text):
+        """A Stump conversation's message, straight to the person: LXMF, sealed to them, in single
+        packets (a browser's address takes no links). Their receipts say "delivered"."""
+        self.know_person(addr, pub)
+        threading.Thread(target=self._direct_worker, args=(dm_id, addr, e2e.cut(text)), daemon=True,
+                         name="direct-dm").start()
+
+    DIRECT_WAIT_S = 150                 # LXMF's own tries end well before this
+
+    def _direct_worker(self, dm_id, addr, pieces):
+        try:
+            if addr not in self._introduced:    # they check our signature: they need our key first
+                self._introduced.add(addr)
+                if time.time() - self.last_announce > INTRODUCE_AFTER_S:
+                    self.announce()
+                    time.sleep(1.0)
+            dest_hash = bytes.fromhex(addr)
+            ident = self._recall(dest_hash)
+            if ident is None:
+                self.store.update_dm(dm_id, state="failed", reason="their key isn't known")
+                return
+            self._wait_for_path(dest_hash)
+            dest = RNS.Destination(ident, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
+            for piece in pieces:                # one after the other: they arrive in order
+                done, got = threading.Event(), []
+                lxm = LXMessage(dest, self.local, piece, title="", desired_method=LXMessage.OPPORTUNISTIC)
+                lxm.register_delivery_callback(lambda m, g=got, d=done: (g.append(True), d.set()))
+                lxm.register_failed_callback(lambda m, d=done: d.set())
+                self.router.handle_outbound(lxm)
+                self.store.update_dm(dm_id, state="sent")
+                done.wait(self.DIRECT_WAIT_S)
+                if not got:
+                    # Not "failed": a Stump may be keeping it for them. And never the unsealed way instead.
+                    self.store.update_dm(dm_id, state="unconfirmed")
+                    return
+            self.store.update_dm(dm_id, state="delivered")
+        except Exception as e:
+            self.store.update_dm(dm_id, state="failed", reason=str(e)[:160])
+
+    def _file_direct(self, peer, lxm, content, audio):
+        """A message from the own address of someone we know at a Stump goes in that conversation,
+        unless we last wrote with them in Chats. -> True if it's filed (or a repeat)."""
+        p = self.store.person_at(peer)
+        if p is None or self.store.last_message_at(peer) > p["at"]:
+            return False
+        keys, ts = self.same_stump(p["node"]), lxm.timestamp or time.time()
+        if self.stump_blocks(p["node"], p["nick"]) or self.store.has_dm(keys, p["nick"], content, ts):
+            return True
+        self.store.add_dm(p["node"], p["nick"], False, content, "received", unread=True, ts=ts, audio=audio, sealed=1)
+        self.emit({"type": "stump_dm", "node": p["node"], "nick": p["nick"], "text": content,
+                   "node_name": (self.store.stump_node(p["node"]) or {}).get("name")})
+        return True
+
+    def _takes_one_packet(self, peer_hex):
+        """An address announced as [name, None, []], as a Stump does for someone in a browser: no
+        links there, so a long text goes in pieces."""
+        try:
+            d = msgpack.unpackb(RNS.Identity.recall_app_data(bytes.fromhex(peer_hex)))
+            return isinstance(d, list) and len(d) == 3 and d[1] is None and d[2] == []
+        except Exception:
+            return False
+
     def _wait_for_path(self, dest_hash, wait=PATH_WAIT_S):
         if RNS.Transport.has_path(dest_hash):
             return True
@@ -1116,6 +1193,8 @@ class Core:
         attachments = [label for fid, label in FIELD_NAMES.items()
                        if lxm.fields and fid in lxm.fields and not (fid == LXMF.FIELD_AUDIO and audio)]
         verified = bool(getattr(lxm, "signature_validated", False))
+        if verified and not attachments and not self.is_stump(peer) and self._file_direct(peer, lxm, content, audio):
+            return
         if not verified:
             RNS.Transport.request_path(lxm.source_hash)
         self.store.upsert_peer(peer, "lxmf", heard=True)

@@ -426,19 +426,27 @@ def stump_close(key, forget=False):
 
 def stump_dm_e2e(key, nick):
     """The encryption status of a private conversation, for the icon by its menu. It follows the
-    way a message would go now: sealing is for the Stump's Wi-Fi only, for now. Fetches, checks
-    and remembers the person's key. -> JSON {state: locked|waiting|not_secure|changed|lora|na,
-    code?, new_pub?, warn?, mine, mine_why}."""
+    way a message would go now. Over Wi-Fi: fetches, checks and remembers the person's key. Over
+    LoRa: sealed to someone whose key we have ("via": "lora"), else "lora", through the Stump.
+    -> JSON {state: locked|waiting|not_secure|changed|lora|na, code?, new_pub?, warn?, mine,
+    mine_why, via?, plain (their last message came unsealed)}."""
     c = _need()
     route = _reply_key(c, key)
+    name, keys = str(nick or "").lstrip("~"), c.same_stump(route)
     if route.startswith("mesh:"):
-        return json.dumps({"state": "lora"})
+        sess = c.session(route)
+        person = sess.direct_person(name)
+        if person is None:
+            return json.dumps({"state": "lora"})
+        return json.dumps({"state": "locked", "via": "lora", "mine": True, "code": sess._safety_code(person["pub"]),
+                           "plain": c.store.last_received_plain(keys, name)})
     sess = c.sessions.get(route)
     if sess is None or not hasattr(sess, "ensure_peer_key"):
         return json.dumps({"state": "na"})
     st = sess.ensure_peer_key(nick)
     st["mine"] = bool(sess.e2e_registered)          # does the Stump have OUR key? (others need it to seal to us)
     st["mine_why"] = getattr(sess.pipe, "key_note", "")
+    st["plain"] = st["state"] == "locked" and c.store.last_received_plain(keys, name)
     return json.dumps(st)
 
 
