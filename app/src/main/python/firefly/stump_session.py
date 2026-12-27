@@ -826,6 +826,10 @@ class StumpSession:
 
     def command(self, line):
         self._note_join(line)
+        if line.strip().lower() in ("/names", "/who"):      # typed: its answer is a line in the room
+            self.names_quiet.discard((self.room or "").lstrip("#"))
+            if self.who["state"] == "asking":
+                self.who = dict(self.who, state="idle")
         if line.strip().lower() == "/rooms":
             self.rooms_asked_at = time.time()
         self.last_command_at = time.time()
