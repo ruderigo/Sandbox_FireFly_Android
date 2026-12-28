@@ -467,9 +467,16 @@
     <string name="e2e_plain_back">Ce que vous envoyez est scellé, mais pas son dernier message : la Bûche a pu le lire.</string>
     <string name="e2e_lora">Par LoRa en ce moment : la Bûche peut lire ces messages. Ouvrez une fois cette conversation sur le Wi-Fi de la Bûche, et ce que vous envoyez par LoRa sera scellé aussi.</string>
     <string name="e2e_trust">Faire confiance à la nouvelle clé</string>
-    <string name="e2e_unopened">🔒 Un message scellé est arrivé, mais il ne peut pas encore être ouvert. Ouvrez cette conversation sur le Wi-Fi de la Bûche pour obtenir sa clé.</string>
+    <string name="e2e_unopened">🔒 Un message scellé est arrivé. Il s\'ouvrira dès que FireFly aura sa clé. Si ça tarde, ouvrez cette conversation sur le Wi-Fi de la Bûche.</string>
     <string name="e2e_waiting">En attente de sa clé…</string>
     <string name="e2e_changed">Sa clé a changé. Comparez ce code ensemble avant de vous y fier. D\'ici là, rien n\'est envoyé et ses nouveaux messages attendent.</string>
     <string name="e2e_not_secure">Non sécurisé — le Stump peut lire ceci</string>
-    <string name="e2e_voice_not_secure">⚠ Les notes vocales ne sont pas encore chiffrées</string>
+    <string name="e2e_voice_not_secure">⚠ Non chiffrée : la Bûche a pu écouter celle-ci</string>
+    <string name="e2e_waiting_lora">Demande de sa clé à la Bûche… par LoRa, ça peut prendre une minute. Ce que vous écrivez l\'attend.</string>
+    <string name="e2e_no_answer">La Bûche n\'a pas répondu pour sa clé. Votre prochain message la redemandera. Rien ne part sans être scellé d\'ici là.</string>
+    <string name="e2e_lora_no_key">Non sécurisé : la Bûche n\'a pas de clé pour cette personne, elle peut donc lire ces messages. C\'est peut-être une ancienne application, ou un navigateur sans connexion sécurisée.</string>
+    <string name="voice_sending">envoi %1$s</string>
+    <string name="voice_receiving">réception %1$s</string>
+    <string name="voice_send_rest">%1$s arrivés · touchez pour envoyer le reste</string>
+    <string name="who_more">+%1$d non affichés</string>
 </resources>

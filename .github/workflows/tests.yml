@@ -92,6 +92,14 @@ jobs:
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_e2e_lora.py
 
+      - name: E2E over LoRa — asking the Stump who someone is
+        timeout-minutes: 3
+        run: bash engine-tests/ci_run.sh run_key_lora.py
+
+      - name: Sealed voice notes (the Stump team's example, Wi-Fi, LoRa pieces)
+        timeout-minutes: 5
+        run: bash engine-tests/ci_run.sh run_voice_format.py run_e2e_voice.py
+
       - name: Who is on a Stump, and in which room
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_who.py

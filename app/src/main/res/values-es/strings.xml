@@ -467,9 +467,16 @@
     <string name="e2e_plain_back">Lo que envías va sellado, pero su último mensaje no: el Tronco pudo leerlo.</string>
     <string name="e2e_lora">Por LoRa ahora: el Tronco puede leer estos mensajes. Abre una vez esta conversación en el Wi-Fi del Tronco y lo que envíes por LoRa también irá sellado.</string>
     <string name="e2e_trust">Confiar en la nueva clave</string>
-    <string name="e2e_unopened">🔒 Llegó un mensaje sellado, pero aún no se puede abrir. Abre esta conversación en el Wi-Fi del Tronco para obtener su clave.</string>
+    <string name="e2e_unopened">🔒 Llegó un mensaje sellado. Se abrirá cuando FireFly tenga su clave. Si tarda, abre esta conversación en el Wi-Fi del Tronco.</string>
     <string name="e2e_waiting">Esperando su clave…</string>
     <string name="e2e_changed">Su clave cambió. Comparen este código antes de confiar. Hasta entonces, no se envía nada y sus mensajes nuevos esperan.</string>
     <string name="e2e_not_secure">No seguro — el Stump puede leer esto</string>
-    <string name="e2e_voice_not_secure">⚠ Las notas de voz aún no están cifradas</string>
+    <string name="e2e_voice_not_secure">⚠ Sin cifrar: el Tronco pudo escuchar esta</string>
+    <string name="e2e_waiting_lora">Pidiendo su clave al Tronco… por LoRa puede tardar un minuto. Lo que escribas la espera.</string>
+    <string name="e2e_no_answer">El Tronco no ha respondido sobre su clave. Tu próximo mensaje la pedirá de nuevo. Mientras tanto, nada sale sin sellar.</string>
+    <string name="e2e_lora_no_key">No seguro: el Tronco no tiene clave para esta persona, así que puede leer estos mensajes. Quizá usa una app antigua, o un navegador sin conexión segura.</string>
+    <string name="voice_sending">enviando %1$s</string>
+    <string name="voice_receiving">recibiendo %1$s</string>
+    <string name="voice_send_rest">%1$s llegaron · toca para enviar el resto</string>
+    <string name="who_more">+%1$d sin mostrar</string>
 </resources>

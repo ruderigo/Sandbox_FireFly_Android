@@ -29,8 +29,8 @@ android {
     applicationId = "io.github.ruderigo.firefly"
     minSdk = 26
     targetSdk = 36
-    versionCode = 158
-    versionName = "0.8.9-beta.158"
+    versionCode = 160
+    versionName = "0.8.10-beta.160"
     ndk { abiFilters += abis }
   }
 

@@ -615,7 +615,8 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
                     whoState == "no_answer" -> stringResource(R.string.who_no_answer)
                     whereabouts.keys.none { it != me } -> if (who.optBoolean("all")) stringResource(R.string.who_nobody)
                         else stringResource(R.string.who_nobody_room, "#$myRoom")
-                    else -> stringResource(R.string.who_as_of, clock(who.optDouble("at")))
+                    else -> stringResource(R.string.who_as_of, clock(who.optDouble("at"))) +
+                        (who.optInt("more").takeIf { it > 0 }?.let { "  ·  " + stringResource(R.string.who_more, it) } ?: "")
                 }, style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
                 // A Stump that can't list the other rooms' people over LoRa: how many there are.
                 if (whoState == "ok" && !who.optBoolean("all") && away.isNotEmpty())
@@ -701,7 +702,8 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                     horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                     if (!m.isNull("audio_mode")) {
                         VoiceBubble(m, mine, fetch = "stump_dm_audio", dm = true)
-                        if (e2eState == "locked")       // voice notes aren't sealed yet: say so in a 🔒 thread
+                        // In a 🔒 conversation, one that went or came unsealed (an older Stump or app): say so.
+                        if (e2eState == "locked" && m.optInt("sealed") != 1 && m.optString("state") in listOf("sent", "delivered", "received", "unconfirmed"))
                             Text(stringResource(R.string.e2e_voice_not_secure), modifier = Modifier.padding(top = 2.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(color = Amber.Error))
                     } else Box(Modifier.widthIn(max = 320.dp).clip(Large).background(Amber.Panel)
@@ -714,17 +716,23 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                         else SelectionContainer { Text(m.optString("body"), style = MaterialTheme.typography.bodyLarge.copy(color = Amber.DmBody)) }
                     }
                     val state = m.optString("state")
+                    val voice = !m.isNull("audio_mode")
+                    val part = if (voice && !m.isNull("reason")) m.optString("reason") else ""      // "4/9": the pieces there
+                    val again = mine && voice && state in listOf("failed", "unconfirmed")
                     val meta = clock(m.optDouble("ts")) + if (mine) "  " + when (state) {
+                        "sending" -> stringResource(R.string.voice_sending, part)
                         "pending" -> stringResource(R.string.dm_pending)
                         "sent" -> stringResource(R.string.dm_sent)
                         "delivered" -> stringResource(R.string.dm_delivered)
-                        "unconfirmed" -> stringResource(R.string.dm_unconfirmed) +
-                            (if (m.isNull("audio_mode")) "  " + stringResource(R.string.tap_to_resend) else "")
-                        "failed" -> stringResource(R.string.dm_failed, m.optString("reason")) +
-                            (if (m.isNull("audio_mode")) "  " + stringResource(R.string.tap_to_resend) else "")
+                        "unconfirmed" -> stringResource(R.string.dm_unconfirmed) + "  " +
+                            (if (part.isNotEmpty()) stringResource(R.string.voice_send_rest, part) else stringResource(R.string.tap_to_resend))
+                        "failed" -> stringResource(R.string.dm_failed, m.optString("reason")) + "  " + stringResource(R.string.tap_to_resend)
                         else -> ""
-                    } else ""
-                    Text(meta, style = MaterialTheme.typography.labelSmall.copy(color = if (state == "failed") Amber.Error else Amber.Dim))
+                    } else if (state == "receiving") "  " + stringResource(R.string.voice_receiving, part) else ""
+                    // A note's bubble plays it, so its status line is what sends it again.
+                    Text(meta, modifier = if (again) Modifier.clip(Small).clickable {
+                        Engine.fire("stump_resend_voice", key, nick, m.optLong("id"))
+                    }.padding(vertical = 6.dp) else Modifier, style = MaterialTheme.typography.labelSmall.copy(color = if (state == "failed") Amber.Error else Amber.Dim))
                 }
             }
         }
@@ -732,8 +740,8 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
         Composer(stringResource(R.string.dm_hint, nick), counter = { if (key.startsWith("mesh:")) PacketCounter("/msg $nick $it") },
             onVoice = { rec ->
                 scope.launch(Dispatchers.Default) {
-                    // Same setting as any chat (Opus by default); Automatic judges the link to this node.
-                    val mode = Engine.call("voice_mode_for_stump", key).toIntOrNull() ?: Opus.MODE_OGG
+                    // Same setting as any chat (Opus by default); Codec 2 when it goes in pieces over LoRa.
+                    val mode = Engine.call("voice_mode_for_stump", key, nick).toIntOrNull() ?: Opus.MODE_OGG
                     val bits = VoiceEncoder.encode(rec, mode) ?: return@launch
                     Engine.call("stump_send_voice", key, nick, mode, bits)
                 }
@@ -744,8 +752,8 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
 }
 
 
-/** The security strip at the top of a DM thread (E2E over Wi-Fi): 🔒 and the 16-digit code to
- *  compare, ⏳ while we fetch the key, or ⚠ when it's not secure or the key changed. */
+/** A private conversation's encryption, by its ⋯ menu: 🔒 and the 16-digit code to compare, ⏳ while
+ *  we ask for the key, or ⚠ when it's not secure or the key changed. Tap: what it means. */
 @Composable
 private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -753,6 +761,7 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
     val state = s.optString("state")
     val mine = s.optBoolean("mine")
     val plain = s.optBoolean("plain")       // their last message came unsealed
+    val reason = s.optString("why")         // over LoRa: asking the Stump who they are, no answer, no key
     // 🔒 only when both ways are sealed: we have their key, they have ours, and they use it.
     val glyph = when { state == "waiting" -> "⏳"; state == "locked" && mine && !plain -> "🔒"; else -> "⚠" }
     val color = when (state) { "waiting" -> Amber.Muted; "locked", "lora" -> Amber.Ember; else -> Amber.Error }
@@ -767,9 +776,13 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
             Column {
                 Text(stringResource(when (state) {
                     "locked" -> if (plain) R.string.e2e_plain_back else R.string.e2e_locked
-                    "waiting" -> R.string.e2e_waiting
+                    "waiting" -> when (reason) {
+                        "asking" -> R.string.e2e_waiting_lora
+                        "no_answer" -> R.string.e2e_no_answer
+                        else -> R.string.e2e_waiting
+                    }
                     "changed" -> R.string.e2e_changed
-                    "lora" -> R.string.e2e_lora
+                    "lora" -> if (reason == "no_key") R.string.e2e_lora_no_key else R.string.e2e_lora
                     else -> R.string.e2e_not_secure
                 }), style = MaterialTheme.typography.bodyMedium)
                 val code = s.optString("code")

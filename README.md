@@ -15,11 +15,33 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.9-beta.158** (sandbox, for Stump 1.0.0.b.158; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.10-beta.160** (sandbox, for Stump 1.0.0.b.160; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.10-beta.160: sealed voice notes; two people on LoRa, sealed from the first message
+
+- **Someone you only know over LoRa.** Opening the conversation asks the Stump
+  who they are (`/key`, Stump 1.0.0-beta.159 or later). What you write waits for
+  the answer, then goes straight to them, sealed. Before, you both had to meet
+  once on the Stump's Wi-Fi.
+- **No answer from the Stump:** the message isn't sent, and says so. It goes
+  unsealed only when the Stump says it has no key for them, with ⚠.
+- **Another key for someone you know:** nothing is sent until you take it, over
+  LoRa too.
+- **Voice notes are sealed,** both ways, over Wi-Fi (Stump 1.0.0-beta.158) and
+  LoRa. One that still goes or comes unsealed says so under it.
+- **Over LoRa, a note to or from a browser travels in numbered pieces.** FireFly
+  puts them together: it shows "receiving 4/9" and can be played meanwhile. If
+  yours stops on the way, tap its line to send only the rest. To a browser it's
+  always Codec 2.
+- **A long text to a closed page:** all its pieces go to the Stump, which keeps
+  them. Only the first one did.
+- **Who's here:** "+12 not listed" when the Stump's answer couldn't hold everyone.
+- A message whose signature doesn't check out no longer moves a conversation from
+  the Stump to Chats.
 
 ### 0.8.9-beta.158: sealed texts over LoRa; "sent" and "delivered" mean it
 

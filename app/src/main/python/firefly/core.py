@@ -29,7 +29,8 @@ from . import e2e, stump, ztext
 from .radio import RadioManager
 from .settings import Paths, Settings
 from .store import Store
-from .stump_session import MeshPipe, StumpSession, UrllibHttp, WifiPipe, mesh_key, normalize_base, wifi_key
+from .stump_session import (MeshPipe, StumpSession, UrllibHttp, WifiPipe, mesh_key, normalize_base, voice_label,
+                            wifi_key)
 
 PATH_WAIT_S = 20
 INTRODUCE_AFTER_S = 30      # no extra announce if we announced this recently
@@ -103,6 +104,7 @@ class Core:
         self.restarted_at = stump.Recent()      # lxmf hex -> when its boot id last changed (it restarted)
         self.met_this_run = stump.RecentSet()   # Stumps whose own beacon we've heard since starting
         self._relocate_lock = threading.Lock()
+        self._pieces_lock = threading.Lock()    # voice notes coming in pieces: one piece at a time
         self._relocate_tried = stump.Recent()   # key -> when we last asked where it went
         self.extra_ifaces = []      # AutoInterface / TCP interfaces we attached
         self.iface_lock = threading.RLock()
@@ -1060,16 +1062,29 @@ class Core:
         except Exception as e:
             RNS.log(f"key of {addr[:8]} not kept: {e}", RNS.LOG_DEBUG)
 
-    def send_direct(self, dm_id, addr, pub, text):
+    def send_direct(self, dm_id, addr, pub, text, page=False, lost=None):
         """A Stump conversation's message, straight to the person: LXMF, sealed to them, in single
-        packets (a browser's address takes no links). Their receipts say "delivered"."""
+        packets (a browser's address takes no links). Their receipts say "delivered". `page`: they're
+        in a browser, so the Stump keeps what comes while it's closed. `lost`: called when no
+        receipt came."""
         self.know_person(addr, pub)
-        threading.Thread(target=self._direct_worker, args=(dm_id, addr, e2e.cut(text)), daemon=True,
-                         name="direct-dm").start()
+        threading.Thread(target=self._direct_worker, args=(dm_id, addr, [(t, None) for t in e2e.cut(text)], page, 0, lost),
+                         daemon=True, name="direct-dm").start()
+
+    def send_direct_voice(self, dm_id, addr, pub, mode, data, page, note, start=0, lost=None):
+        """A voice note, the same way. To someone in a browser: numbered pieces of one packet each,
+        from piece `start` on. To an app: whole (LXMF opens a link when it's more than a packet)."""
+        parts = e2e.cut_note(mode, data, note) if page else [(voice_label(mode, data), e2e.note_fields(mode, data))]
+        self.know_person(addr, pub)
+        threading.Thread(target=self._direct_worker, args=(dm_id, addr, parts, page, start, lost), daemon=True,
+                         name="direct-voice").start()
 
     DIRECT_WAIT_S = 150                 # LXMF's own tries end well before this
+    LINK_WAIT_S = 15 * 60               # a whole voice note over a slow link
+    ONCE_S = 9                          # one try only (LXMF tries again after 10 s)
 
-    def _direct_worker(self, dm_id, addr, pieces):
+    def _direct_worker(self, dm_id, addr, parts, page, start, lost):
+        voice, n, missed = parts[0][1] is not None, len(parts), False
         try:
             if addr not in self._introduced:    # they check our signature: they need our key first
                 self._introduced.add(addr)
@@ -1083,19 +1098,35 @@ class Core:
                 return
             self._wait_for_path(dest_hash)
             dest = RNS.Destination(ident, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
-            for piece in pieces:                # one after the other: they arrive in order
+            for i in range(start, n):           # one after the other: they arrive in order
+                if self.store.dm(dm_id) is None:
+                    return                      # deleted meanwhile
+                content, fields = parts[i]
+                # A note in pieces says how many have arrived, and goes on from there if it stops.
+                count = f"{i}/{n}" if voice and n > 1 else None
+                self.store.update_dm(dm_id, state="sending" if count else "sent", reason=count)
                 done, got = threading.Event(), []
-                lxm = LXMessage(dest, self.local, piece, title="", desired_method=LXMessage.OPPORTUNISTIC)
+                lxm = LXMessage(dest, self.local, content, title="", desired_method=LXMessage.OPPORTUNISTIC, fields=fields)
                 lxm.register_delivery_callback(lambda m, g=got, d=done: (g.append(True), d.set()))
                 lxm.register_failed_callback(lambda m, d=done: d.set())
                 self.router.handle_outbound(lxm)
-                self.store.update_dm(dm_id, state="sent")
-                done.wait(self.DIRECT_WAIT_S)
-                if not got:
+                done.wait(self.ONCE_S if missed else self.LINK_WAIT_S if voice and n == 1 else self.DIRECT_WAIT_S)
+                if got:
+                    continue
+                if voice or not page:
                     # Not "failed": a Stump may be keeping it for them. And never the unsealed way instead.
-                    self.store.update_dm(dm_id, state="unconfirmed")
+                    self.store.update_dm(dm_id, state="unconfirmed", reason=count)
+                    if lost:
+                        lost()
                     return
-            self.store.update_dm(dm_id, state="delivered")
+                # Their page is closed, most likely, and the Stump keeps the text for them: the rest of
+                # it has to be there too. Once each, without waiting for receipts that won't come.
+                if not done.is_set():
+                    self.router.cancel_outbound(lxm.message_id)
+                missed = True
+            self.store.update_dm(dm_id, state="unconfirmed" if missed else "delivered", reason=None)
+            if missed and lost:
+                lost()
         except Exception as e:
             self.store.update_dm(dm_id, state="failed", reason=str(e)[:160])
 
@@ -1106,12 +1137,65 @@ class Core:
         if p is None or self.store.last_message_at(peer) > p["at"]:
             return False
         keys, ts = self.same_stump(p["node"]), lxm.timestamp or time.time()
+        content = content or (voice_label(*audio) if audio else "")
         if self.stump_blocks(p["node"], p["nick"]) or self.store.has_dm(keys, p["nick"], content, ts):
             return True
         self.store.add_dm(p["node"], p["nick"], False, content, "received", unread=True, ts=ts, audio=audio, sealed=1)
         self.emit({"type": "stump_dm", "node": p["node"], "nick": p["nick"], "text": content,
                    "node_name": (self.store.stump_node(p["node"]) or {}).get("name")})
         return True
+
+    def _on_piece(self, peer, lxm, piece, verified):
+        """A numbered piece of a voice note (a browser's, over LoRa): in the Stump conversation with
+        them, or in Chats, by the same rule as a text (_file_direct)."""
+        p = self.store.person_at(peer) if verified else None
+        if p is not None and self.stump_blocks(p["node"], p["nick"]):
+            return
+        if p is not None and self.store.last_message_at(peer) > p["at"]:
+            p = None
+        if p is None:
+            if not verified:
+                RNS.Transport.request_path(lxm.source_hash)
+            self.store.upsert_peer(peer, "lxmf", heard=True)
+        self.take_piece(peer, piece, lxm.timestamp or time.time(), person=p, verified=verified,
+                        method=_method_name(lxm.method), rssi=getattr(lxm, "rssi", None), snr=getattr(lxm, "snr", None))
+
+    def take_piece(self, peer, piece, ts, person=None, verified=True, **seen):
+        """It joins the others. The note shows from its first piece and grows as they come (each
+        Codec 2 piece plays alone); whole, it's a voice note like any other. `person`: the Stump
+        conversation it goes in, {"node", "nick"}; None: Chats."""
+        who = peer if verified else peer + "?"          # an unchecked piece never joins a checked note
+        with self._pieces_lock:
+            got = self.store.keep_piece(who, piece)
+            if got is None:
+                return                                  # a repeat: its receipt was lost
+            whole, audio = got["have"] == got["n"], (got["mode"], got["data"])
+            count = None if whole else f"{got['have']}/{got['n']}"
+            body = voice_label(*audio) if whole else f"♪ {count}"
+            state = "received" if whole else "receiving"
+            if got["dm_id"]:
+                self.store.set_dm_note(got["dm_id"], body, audio, state, count)
+            elif got["msg_id"]:
+                self.store.set_message_note(got["msg_id"], "" if whole else body, audio)
+            elif person:
+                dm_id = self.store.add_dm(person["node"], person["nick"], False, body, state, unread=True, ts=ts,
+                                          audio=audio, sealed=1)
+                self.store.update_dm(dm_id, reason=count)
+                self.store.place_piece(who, piece["note"], dm_id=dm_id)
+            else:
+                msg_id = self.store.add_message(peer, False, "" if whole else body, "received", ts=ts, verified=verified,
+                                                unread=True, audio=audio, **seen)
+                self.store.place_piece(who, piece["note"], msg_id=msg_id)
+        if not whole:
+            return
+        row = self.store.dm(got["dm_id"]) if got["dm_id"] else None
+        if row or person:
+            at = row or person
+            self.emit({"type": "stump_dm", "node": at["node"], "nick": at["nick"], "text": body,
+                       "node_name": (self.store.stump_node(at["node"]) or {}).get("name")})
+        elif not got["dm_id"]:
+            self.emit({"type": "message", "peer": peer, "name": (self.store.peer(peer) or {}).get("name"), "text": "",
+                       "audio": True})
 
     def _takes_one_packet(self, peer_hex):
         """An address announced as [name, None, []], as a Stump does for someone in a browser: no
@@ -1193,6 +1277,9 @@ class Core:
         attachments = [label for fid, label in FIELD_NAMES.items()
                        if lxm.fields and fid in lxm.fields and not (fid == LXMF.FIELD_AUDIO and audio)]
         verified = bool(getattr(lxm, "signature_validated", False))
+        piece = None if self.is_stump(peer) else e2e.sound_of(lxm.fields).get("piece")
+        if piece:
+            return self._on_piece(peer, lxm, piece, verified)
         if verified and not attachments and not self.is_stump(peer) and self._file_direct(peer, lxm, content, audio):
             return
         if not verified:
@@ -1205,7 +1292,7 @@ class Core:
                                verified=verified, attachments=", ".join(attachments) or None,
                                unread=not self.is_stump(peer), audio=audio)
         if self.is_stump(peer) or mesh_key(peer) in self.sessions:
-            self.open_stump_mesh(peer).on_mesh_content(content, audio=audio,
+            self.open_stump_mesh(peer).on_mesh_content(content, audio=audio, verified=verified,
                                                        title=lxm.title_as_string() if lxm.title else None)
         else:
             peer_row = self.store.peer(peer) or {}
@@ -1501,9 +1588,12 @@ class Core:
         # parameters (r_sf); TCP, local network and the rest don't.
         return iface is not None and not hasattr(iface, "r_sf")
 
-    def stump_voice_mode(self, key=None):
+    def stump_voice_mode(self, key=None, nick=None):
         """Voice DMs through a Stump follow the same setting as any chat: Opus by default.
-        Automatic judges the link to the node itself (LoRa: Codec 2; Wi-Fi: Opus)."""
+        Automatic judges the link to the node itself (LoRa: Codec 2; Wi-Fi: Opus). `nick`: who it's
+        for; someone it reaches in pieces, over LoRa, gets Codec 2 (StumpSession.voice_mode_to)."""
+        if key and nick:
+            return self.session(key).voice_mode_to(nick, self.stump_voice_mode(key))
         chosen = self.settings["voice_mode"]
         if chosen != VOICE_AUTO:
             return chosen
@@ -1623,9 +1713,9 @@ class Core:
             time.sleep(MONITOR_INTERVAL_S)
 
 
-from .audio import CODEC2_FRAMES, MAX_VOICE_BYTES, OPUS_OGG
+from .audio import CODEC2_FRAMES, MAX_VOICE_BYTES, OPUS_OGG, VOICE_DEFAULT_CODEC2
 
-VOICE_AUTO, VOICE_DEFAULT_CODEC2 = 0, 4      # Automatic; Codec 2 1200
+VOICE_AUTO = 0      # Automatic: Opus, or Codec 2 1200 over LoRa
 
 
 def audio_duration_ms(mode, length):

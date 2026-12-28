@@ -467,9 +467,16 @@
     <string name="e2e_plain_back">What you send is sealed, but their last message wasn\'t: the Stump could read it.</string>
     <string name="e2e_lora">Going over LoRa now: the Stump can read these messages. Open this conversation once on the Stump\'s Wi-Fi, and what you send over LoRa will be sealed too.</string>
     <string name="e2e_trust">Trust the new key</string>
-    <string name="e2e_unopened">🔒 A sealed message came, but it can\'t be opened yet. Open this conversation on the Stump\'s Wi-Fi to get their key.</string>
+    <string name="e2e_unopened">🔒 A sealed message came. It opens once FireFly has their key. If that takes long, open this conversation on the Stump\'s Wi-Fi.</string>
     <string name="e2e_waiting">Waiting for their key…</string>
     <string name="e2e_changed">Their key changed. Compare this code with them before you trust it. Until then, nothing is sent and their new messages wait.</string>
     <string name="e2e_not_secure">Not secure — the Stump can read this</string>
-    <string name="e2e_voice_not_secure">⚠ Voice notes aren\'t encrypted yet</string>
+    <string name="e2e_voice_not_secure">⚠ Not encrypted: the Stump could hear this one</string>
+    <string name="e2e_waiting_lora">Asking the Stump for their key… over LoRa this can take a minute. What you write waits for it.</string>
+    <string name="e2e_no_answer">The Stump hasn\'t answered about their key. Your next message asks again. Nothing goes unsealed meanwhile.</string>
+    <string name="e2e_lora_no_key">Not secure: the Stump has no key for them, so it can read these messages. They may use an older app, or a browser without a secure connection.</string>
+    <string name="voice_sending">sending %1$s</string>
+    <string name="voice_receiving">receiving %1$s</string>
+    <string name="voice_send_rest">%1$s there · tap to send the rest</string>
+    <string name="who_more">+%1$d not listed</string>
 </resources>

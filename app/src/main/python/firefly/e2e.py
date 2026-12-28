@@ -16,6 +16,8 @@ browsers don't read that. RNS is imported lazily so this module loads anywhere.
 """
 import base64
 
+from .audio import CODEC2_FRAMES, MAX_VOICE_BYTES, OPUS_OGG
+
 PREFIX = "e2e1:"
 MAX_SEALED = 1900       # what a Stump takes, sealed
 MAX_LORA_TEXT = 287     # UTF-8 bytes of text in one packet to a person's address (Stump beta.156)
@@ -32,7 +34,6 @@ def cut(text, limit=MAX_LORA_TEXT):
         out.append(head.rstrip())
         rest = rest[len(head):].lstrip()
     return out + ([rest] if rest else [])
-_MAX_SEALED = 1900          # the Stump's limit once sealed (memo); 400 chars typed
 
 
 def _rns():
@@ -52,21 +53,84 @@ def _public_identity(pub_hex):
     return ident
 
 
-def seal(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, text, ts):
-    """Seal `text` from us to the holder of `to_pub_hex`. -> "e2e1:..." string."""
+def _seal_raw(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, content, fields, ts):
+    """The sealed message as bytes: the address first, then what one LXMF packet carries."""
     RNS = _rns()
-    payload = _umsgpack().packb([ts, b"", text.encode("utf-8"), {}])
+    payload = _umsgpack().packb([ts, b"", content.encode("utf-8"), fields])
     to_addr = bytes.fromhex(to_addr_hex)
     from_addr = bytes.fromhex(from_addr_hex)
     hashed = to_addr + from_addr + payload
     sig = from_identity.sign(hashed + RNS.Identity.full_hash(hashed))
-    body = from_addr + sig + payload
-    sealed = to_addr + _public_identity(to_pub_hex).encrypt(body)
-    return PREFIX + base64.b64encode(sealed).decode("ascii")
+    return to_addr + _public_identity(to_pub_hex).encrypt(from_addr + sig + payload)
+
+
+def seal(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, text, ts):
+    """Seal `text` from us to the holder of `to_pub_hex`. -> "e2e1:..." string."""
+    return as_line(_seal_raw(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, text, {}, ts))
+
+
+def as_line(raw):
+    return PREFIX + base64.b64encode(raw).decode("ascii")
+
+
+# ---------------------------------------------------------------- voice notes (Stump 1.0.0-beta.158)
+# Whole: LXMF's audio field, [mode, sound]. Over LoRa to someone in a browser, who takes one packet
+# at a time: numbered pieces, {0xFB: "vn", 0xFC: [note, i, n, mode]}. A Codec 2 piece is whole
+# frames in the audio field, so it plays alone too; a piece of an Opus file goes as a fifth item.
+AUDIO, CUSTOM_TYPE, CUSTOM_DATA = 0x07, 0xFB, 0xFC      # LXMF.FIELD_AUDIO, FIELD_CUSTOM_TYPE, FIELD_CUSTOM_DATA
+PIECE_MAX = 303         # bytes of packed LXMF payload in one packet
+MAX_PIECES = 64
+MAX_PIECE_BITS = 1024   # sound in one piece we take (a link could carry more than a packet)
+
+
+def seal_note(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, content, fields, ts):
+    """A voice note, or a piece of one (`content`, `fields` as below), sealed. -> bytes."""
+    return _seal_raw(from_identity, to_pub_hex, to_addr_hex, from_addr_hex, content, fields, ts)
+
+
+def note_fields(mode, bits):
+    return {AUDIO: [int(mode), bytes(bits)]}
+
+
+def _piece_fields(note, i, n, mode, bits):
+    if mode == OPUS_OGG:
+        return {CUSTOM_TYPE: "vn", CUSTOM_DATA: [note, i, n, mode, bits]}
+    return {AUDIO: [mode, bits], CUSTOM_TYPE: "vn", CUSTOM_DATA: [note, i, n, mode]}
+
+
+def cut_note(mode, bits, note):
+    """A voice note in pieces of one packet each. `note`: a 32-bit number, the same in all of them.
+    -> [(content, fields), ...]; ValueError when it takes more than MAX_PIECES."""
+    mode, bits = int(mode), bytes(bits)
+    note = (int(note) & 0xFFFFFFFF) | 0x10000           # (always five bytes once packed)
+    pack = _umsgpack().packb
+    room = PIECE_MAX + 256 - len(pack([0.5, b"", "\u266a 99/99".encode("utf-8"),
+                                       _piece_fields(note, 98, 99, mode, bytes(256))]))
+    room -= room % CODEC2_FRAMES.get(mode, (1, 0))[0]
+    parts = [bits[at:at + room] for at in range(0, len(bits), room)]
+    if len(parts) > MAX_PIECES:
+        raise ValueError("too long for LoRa")
+    return [(f"\u266a {i + 1}/{len(parts)}", _piece_fields(note, i, len(parts), mode, p)) for i, p in enumerate(parts)]
+
+
+def sound_of(fields):
+    """What a message's fields hold: {"voice": (mode, bytes)}, {"piece": {note, i, n, mode, bits}} or {}."""
+    if not isinstance(fields, dict):
+        return {}
+    a, kind, c = fields.get(AUDIO), fields.get(CUSTOM_TYPE), fields.get(CUSTOM_DATA)
+    voice = (a[0], bytes(a[1])) if isinstance(a, (list, tuple)) and len(a) >= 2 and type(a[0]) is int \
+        and isinstance(a[1], (bytes, bytearray)) and 0 < len(a[1]) <= MAX_VOICE_BYTES else None
+    if kind in ("vn", b"vn") and isinstance(c, (list, tuple)) and len(c) >= 4 and all(type(x) is int for x in c[:4]):
+        note, i, n, mode = c[:4]
+        bits = voice[1] if voice else bytes(c[4]) if len(c) > 4 and isinstance(c[4], (bytes, bytearray)) else b""
+        if 0 <= note < 2 ** 32 and 0 <= i < n <= MAX_PIECES and 0 < len(bits) <= MAX_PIECE_BITS:
+            return {"piece": {"note": note, "i": i, "n": n, "mode": mode, "bits": bits}}
+    return {"voice": voice} if voice else {}
 
 
 def unseal(local_identity, blob, from_pub_hex=None):
-    """Open and verify a sealed DM addressed to us. -> dict, or raises ValueError.
+    """Open and verify a sealed DM addressed to us. -> dict, or raises ValueError. With "voice" or
+    "piece" in it when it's a voice note, or part of one (sound_of).
 
     When `from_pub_hex` is given (the key the message came under), the signature
     is checked against it; the caller then compares `from_addr` to who the sender
@@ -98,6 +162,7 @@ def unseal(local_identity, blob, from_pub_hex=None):
         "to_addr": to_addr.hex(),
         "message_hash": RNS.Identity.full_hash(hashed).hex(),
         "verified": from_pub_hex is not None,
+        **sound_of(parts[3] if len(parts) > 3 else None),
     }
 
 

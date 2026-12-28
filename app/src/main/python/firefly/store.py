@@ -117,9 +117,24 @@ CREATE TABLE IF NOT EXISTS stump_keys (   -- a person's sealing key at a Stump (
     pub       TEXT NOT NULL,              -- 128 hex: their Reticulum public key
     addr      TEXT NOT NULL,              -- 16 hex: lxmf.delivery address, derived from pub
     first_ts  REAL NOT NULL,              -- when first seen; the key is kept, a change is warned
+    kind      TEXT,                       -- where their address is: page (one packet at a time) | app
     PRIMARY KEY (node, nick)
 );
+CREATE TABLE IF NOT EXISTS voice_pieces ( -- a voice note coming in numbered pieces over LoRa (Stump beta.158)
+    peer      TEXT NOT NULL,              -- who signed it: their address ("?" after it: not checked)
+    note      INTEGER NOT NULL,           -- the note's number, the same in all its pieces
+    i         INTEGER NOT NULL,
+    n         INTEGER NOT NULL,
+    mode      INTEGER NOT NULL,
+    bits      BLOB,                       -- NULL once the note is whole: a repeat is still known
+    at        REAL NOT NULL,
+    dm_id     INTEGER,                    -- where the note shows: a row of stump_dms,
+    msg_id    INTEGER,                    -- or of messages
+    PRIMARY KEY (peer, note, i)
+);
 """
+
+PIECES_KEEP_S = 4 * 24 * 3600     # a Stump sends a piece with no receipt again for up to 3 days
 
 ROOM_LOG_KEEP = 400   # per room; the node itself keeps only 60
 
@@ -139,8 +154,10 @@ class Store:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
         if "sealed" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_dms)")}:
             self.db.execute("ALTER TABLE stump_dms ADD COLUMN sealed INTEGER")     # received: 1 sealed, 0 not
+        if "kind" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_keys)")}:
+            self.db.execute("ALTER TABLE stump_keys ADD COLUMN kind TEXT")
         # Still waiting when the app last stopped: nobody is left to hear a confirmation.
-        self.db.execute("UPDATE stump_dms SET state='unconfirmed' WHERE outgoing=1 AND state='pending'")
+        self.db.execute("UPDATE stump_dms SET state='unconfirmed' WHERE outgoing=1 AND state IN ('pending', 'sending')")
         if "lxmf" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_nodes)")}:
             self.db.execute("ALTER TABLE stump_nodes ADD COLUMN lxmf TEXT")
         for col in ("auth_boot", "release"):
@@ -282,6 +299,7 @@ class Store:
         """The whole conversation: every message, and the contact itself (name, saved,
         last heard). They can still write, and reappear in "heard" if they announce."""
         with self.lock:
+            self.db.execute("UPDATE voice_pieces SET bits=NULL WHERE msg_id IN (SELECT id FROM messages WHERE peer=?)", (peer,))
             self.db.execute("DELETE FROM messages WHERE peer=?", (peer,))
             self.db.execute("DELETE FROM peers WHERE hash=? AND kind='lxmf'", (peer,))
             self.db.commit()
@@ -292,6 +310,7 @@ class Store:
         node also its raw LXMF traffic and what we knew of it as a peer."""
         with self.lock:
             self.db.execute("DELETE FROM stump_lines WHERE node=?", (key,))
+            self.db.execute("UPDATE voice_pieces SET bits=NULL WHERE dm_id IN (SELECT id FROM stump_dms WHERE node=?)", (key,))
             self.db.execute("DELETE FROM stump_dms WHERE node=?", (key,))
             self.db.execute("DELETE FROM stump_nodes WHERE key=?", (key,))
             if address and key.startswith("mesh:"):
@@ -389,8 +408,13 @@ class Store:
 
     def replace_stump_key(self, node, nick, pub, addr):
         """Accept a changed key after the person has seen the warning."""
-        self._write("UPDATE stump_keys SET pub=?, addr=?, first_ts=? WHERE node=? AND nick=?",
+        self._write("UPDATE stump_keys SET pub=?, addr=?, first_ts=?, kind=NULL WHERE node=? AND nick=?",
                     (pub, addr, time.time(), node, (nick or "").lower()))
+
+    def set_key_kind(self, node, nick, kind):
+        row = self.stump_key(node, nick)
+        if row and kind and row["kind"] != kind:
+            self._write("UPDATE stump_keys SET kind=? WHERE node=? AND nick=?", (kind, node, nick.lower()))
 
     def last_signal(self, peer):
         """RSSI/SNR of the last packet received from this peer over a radio, if any."""
@@ -497,7 +521,9 @@ class Store:
                 "at": rows[0]["at"] or 0} if rows else None
 
     def last_message_at(self, peer):
-        rows = self._read("SELECT MAX(ts) AS t FROM messages WHERE peer=?", (peer,))
+        """When we last wrote with them in Chats. A message whose signature didn't check out says
+        nothing about them: anyone can send one under their address."""
+        rows = self._read("SELECT MAX(ts) AS t FROM messages WHERE peer=? AND (outgoing=1 OR verified=1)", (peer,))
         return (rows[0]["t"] if rows else 0) or 0
 
     def has_dm(self, node, nick, body, ts):
@@ -522,8 +548,48 @@ class Store:
         return self._read(f"SELECT id, reason FROM stump_dms WHERE node IN ({q}) AND nick=? AND state='sealed'"
                           " ORDER BY id", (*nodes, nick))
 
-    def open_sealed(self, dm_id, body, ts):
+    def open_sealed(self, dm_id, body, ts, audio=None):
         self._write("UPDATE stump_dms SET body=?, ts=?, state='received', reason=NULL, sealed=1 WHERE id=?", (body, ts, dm_id))
+        if audio:
+            self.set_dm_note(dm_id, body, audio, "received")
+
+    def set_dm_note(self, dm_id, body, audio, state, reason=None):
+        """The sound of a voice note that was still sealed, or is still coming in pieces."""
+        self._write("UPDATE stump_dms SET body=?, audio_mode=?, audio=?, audio_ms=?, state=?, reason=? WHERE id=?",
+                    (body, audio[0], sqlite3.Binary(audio[1]), _voice_ms(*audio), state, reason, dm_id))
+
+    def set_message_note(self, msg_id, content, audio):
+        self._write("UPDATE messages SET content=?, audio_mode=?, audio=?, audio_ms=? WHERE id=?",
+                    (content, audio[0], sqlite3.Binary(audio[1]), _voice_ms(*audio), msg_id))
+
+    def keep_piece(self, peer, p):
+        """A piece of a voice note (e2e.sound_of). -> None if we have or had it, else {"dm_id", "msg_id":
+        where the note shows (None: this is its first piece), "have", "n", "mode", "data": the sound so
+        far, in order}."""
+        with self.lock:
+            self.db.execute("DELETE FROM voice_pieces WHERE at < ?", (time.time() - PIECES_KEEP_S,))
+            rows = self.db.execute("SELECT i, n, mode, dm_id, msg_id FROM voice_pieces WHERE peer=? AND note=?",
+                                   (peer, p["note"])).fetchall()
+            first = rows[0] if rows else {"n": p["n"], "mode": p["mode"], "dm_id": None, "msg_id": None}
+            if any(r["i"] == p["i"] for r in rows) or (first["n"], first["mode"]) != (p["n"], p["mode"]):
+                return None
+            self._write("INSERT INTO voice_pieces(peer, note, i, n, mode, bits, at, dm_id, msg_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (peer, p["note"], p["i"], p["n"], p["mode"], sqlite3.Binary(p["bits"]), time.time(),
+                         first["dm_id"], first["msg_id"]))
+            data = b"".join(bytes(r["bits"] or b"") for r in self.db.execute(
+                "SELECT bits FROM voice_pieces WHERE peer=? AND note=? ORDER BY i", (peer, p["note"])))
+            if len(rows) + 1 == p["n"]:
+                self._write("UPDATE voice_pieces SET bits=NULL WHERE peer=? AND note=?", (peer, p["note"]))
+            return {"dm_id": first["dm_id"], "msg_id": first["msg_id"], "have": len(rows) + 1, "n": p["n"],
+                    "mode": p["mode"], "data": data}
+
+    def place_piece(self, peer, note, dm_id=None, msg_id=None):
+        """The row where this note shows: its next pieces go there."""
+        self._write("UPDATE voice_pieces SET dm_id=?, msg_id=? WHERE peer=? AND note=?", (dm_id, msg_id, peer, note))
+
+    def dm(self, dm_id):
+        rows = self._read(f"SELECT {self._DM_COLS} FROM stump_dms WHERE id=?", (dm_id,))
+        return rows[0] if rows else None
 
     def drop_dm(self, dm_id):
         self._write("DELETE FROM stump_dms WHERE id=?", (dm_id,))
@@ -534,13 +600,13 @@ class Store:
         return (row[0], bytes(row[1])) if row and row[1] is not None else (None, None)
 
     def update_dm(self, dm_id, **fields):
-        sets = [(k, v) for k, v in fields.items() if k in ("state", "reason", "msg_id")]
+        sets = [(k, v) for k, v in fields.items() if k in ("state", "reason", "msg_id", "sealed")]
         if sets:
             self._write(f"UPDATE stump_dms SET {', '.join(k + '=?' for k, _ in sets)} WHERE id=?",
                         (*[v for _, v in sets], dm_id))
 
     _DM_COLS = ("id, node, nick, outgoing, body, ts, state, reason, msg_id, unread, audio_mode,"
-                " length(audio) AS audio_len, audio_ms")
+                " length(audio) AS audio_len, audio_ms, sealed")
 
     def pending_dms(self, node):
         return self._read(f"SELECT {self._DM_COLS} FROM stump_dms WHERE node=? AND outgoing=1 AND state='pending'"
@@ -571,6 +637,8 @@ class Store:
     def delete_dm_thread(self, node, nick):
         """The whole private conversation with `nick` on this Stump (every entry of it)."""
         nodes, q = self._nodes(node)
+        self._write(f"UPDATE voice_pieces SET bits=NULL WHERE dm_id IN (SELECT id FROM stump_dms WHERE node IN ({q})"
+                    " AND nick=?)", (*nodes, nick))
         self._write(f"DELETE FROM stump_dms WHERE node IN ({q}) AND nick=?", (*nodes, nick))
 
     def rename_dm_nick(self, node, old, new):

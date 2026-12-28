@@ -81,6 +81,9 @@ class FakeRRC:
         self.held = {}                  # http key -> {message id: "ram"...}: sent, not read yet
         self.hold_next = False          # the next sealed DM waits for its reader
         self.lora_people = set()        # nicks (lower) reached over LoRa: "via"/"max" in /rrc/key
+        self.sealed_voice = False       # carries sealed voice notes (Stump 1.0.0-beta.158)
+        self.voice_how = {}             # nick (lower) -> what ?for= answers, instead of the usual
+        self.voice_got = []             # (kind "1" | "p" | "me", to, ms, part, body) as they came
         self.fail_next_registers = 0    # >0: reject that many register POSTs (a transient first miss)
 
     def enable_hello(self):
@@ -344,6 +347,50 @@ class FakeRRC:
                                                        "voice": {"mode": mode, "bytes": len(rev), "secs": secs},
                                                        "audio": rev})
             return [f"[DM] <{me}>: {label}"]
+
+    def voice_plan(self, nick):
+        """GET /rrc/voice?for=: how a note to them goes."""
+        n = nick.lower()
+        return self.voice_how.get(n) or ({"mode": 4, "lora": True} if n in self.lora_people else {"mode": 16})
+
+    def voice_sealed(self, key, kind, to, ms, part, body):
+        """POST /rrc/voice?sealed= (Stump 1.0.0-beta.158): whole, "p" in pieces, "me" our own copy.
+        Its rules: the size of each piece, all to one address, the address first."""
+        with self.lock:
+            self.voice_got.append((kind, to, ms, part, body))
+            me, tenths = self.users[key]["nick"], (ms + 50) // 100
+            label = f"♪ {tenths // 10}.{tenths % 10} s"
+            if kind == "me":
+                i = self._id()
+                self.inbox.setdefault(key, []).append({"id": i, "ts": time.time(), "nick": me, "body": label, "kind": "dm",
+                    "to": "x", "s": True, "voice": {"bytes": len(body), "ms": ms, "secs": ms / 1000, "sealed": True}, "audio": body})
+                if self.hold_next:
+                    self.held.setdefault(key, {})[str(i)] = "ram"
+                return {"replies": [], "room": None, "sent_id": i, "held": "ram" if self.hold_next else None}
+            if to.lower() == "toofast":
+                return {"replies": ["⧗ — slow down: one voice note every 5 seconds"], "room": None}
+            k = self._key_of(to)
+            if not k:
+                return {"replies": [f"⊖ {to}"], "room": None}
+            box = self.inbox.setdefault(k, [])
+            if kind == "p":
+                got, i = [], 0
+                while i + 2 <= len(body):
+                    n = body[i] << 8 | body[i + 1]
+                    p = body[i + 2:i + 2 + n]
+                    if len(p) != n or not 112 <= n <= 480 or p[:16] != body[2:18]:
+                        return {"replies": ["unreadable voice note"], "room": None}
+                    got.append(p)
+                    i += 2 + n
+                import base64
+                box += [{"id": self._id(), "ts": time.time(), "nick": me, "kind": "dm",
+                         "body": "e2e1:" + base64.b64encode(p).decode()} for p in got]
+            elif not 112 < len(body) <= 16384:
+                return {"replies": ["unreadable voice note"], "room": None}
+            else:
+                box.append({"id": self._id(), "ts": time.time(), "nick": me, "body": label, "kind": "dm", "audio": body,
+                            "voice": {"bytes": len(body), "ms": ms, "secs": ms / 1000, "sealed": True}})
+            return {"replies": [f"[DM] <{me}>: {label}"], "room": None}
 
     def voice_frames(self, key, dm_id):
         with self.lock:
@@ -651,6 +698,8 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
                     return self._json(rrc.key_challenge(key))
                 code, out = rrc.key_lookup(q.get("nick", [""])[0], q.get("n", [""])[0])
                 return self._json(out, code)
+            if u.path == "/rrc/voice" and "for=" in u.query and rrc.sealed_voice:
+                return self._json(rrc.voice_plan(parse_qs(u.query)["for"][0]))
             if u.path == "/rrc/voice":
                 frames = rrc.voice_frames(self._key(), int(parse_qs(u.query).get("id", ["0"])[0]))
                 if frames is None:
@@ -742,9 +791,12 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
             if u.path == "/rrc/voice":
                 q = parse_qs(u.query)
                 n = int(self.headers.get("Content-Length", "0"))
-                if n > 16000:                                   # room for a 15 s Opus note (~13.4 KB)
+                if n > 16384:                                   # room for a 15 s Opus note (~13.4 KB)
                     return self._json({"error": "too large"}, 413)
                 body = self.rfile.read(n)
+                if q.get("sealed") and rrc.sealed_voice:
+                    return self._json(rrc.voice_sealed(self._key(), q["sealed"][0], q.get("to", [""])[0],
+                                                       int(q.get("ms", ["0"])[0]), int(q.get("part", ["0"])[0]), body))
                 return self._json({"replies": rrc.voice_dm(self._key(), q.get("to", [""])[0],
                                                            int(q.get("mode", ["4"])[0]), body)})
             if self.path != "/rrc/send":

@@ -455,6 +455,8 @@ def beacon_hash_for(identity):
 # ---------------------------------------------------------------- line protocol
 _DM = re.compile(r"^\[DM\] <([^>]+)>: (.*)$", re.S)
 _PEOPLE = re.compile(r"^\[PEOPLE\] #(\S+): ?(.*)$")
+_PEOPLE_MORE = re.compile(r"^\[PEOPLE\] \+(\d{1,5})$")                             # how many aren't listed
+_KEY = re.compile(r"^\[KEY\] (\S+) (?:([0-9a-f]{32}) (page|app)|([?-]))$")       # /key bob (1.0.0-beta.159)
 _ROOM_MSG = re.compile(r"^<([^>]+)> (.*)$", re.S)
 # "#main ·3 topic", "#vip ·1 [minted] topic"; a Stump on a computer with its own Heltec may
 # mark #lora-mesh "[LoRa]" (only LoRa people and whom its owner invites). Any [word] is a tier.
@@ -496,6 +498,12 @@ def parse_line(line):
     if m:                       # everyone in one room, whatever ours: "bob*" is away (asked by /people)
         names = [n.strip() for n in m.group(2).split(",") if n.strip() and n.strip() != "—"]
         return {"kind": "people", "room": m.group(1), "names": names}
+    m = _PEOPLE_MORE.match(line)
+    if m:
+        return {"kind": "people_more", "count": int(m.group(1))}
+    m = _KEY.match(line)
+    if m:                       # who someone is: their address and where it is, "?" (ask again) or "-" (no key)
+        return {"kind": "key_of", "nick": m.group(1), "addr": m.group(2), "where": m.group(3) or m.group(4), "text": line}
     m = _DM.match(line)
     if m:
         return {"kind": "dm", "author": m.group(1), "text": m.group(2)}

@@ -10,7 +10,7 @@ import threading
 import time
 
 from .core import Core, single_packet_size
-from .audio import PLAYABLE, valid_voice
+from .audio import OPUS_OGG, PLAYABLE, valid_voice
 from . import stump
 from .stump_session import mesh_key
 
@@ -128,8 +128,11 @@ def voice_mode_for(peer_hex):
     return _need().voice_mode_for(peer_hex)
 
 
-def voice_mode_for_stump(key=None):
-    return _need().stump_voice_mode(key)
+def voice_mode_for_stump(key=None, nick=None):
+    """The audio mode for a voice note to `nick` on this Stump, the way it would go now. (May ask the
+    Stump over Wi-Fi: not from the screen's own thread.)"""
+    c = _need()
+    return c.stump_voice_mode(_reply_key(c, key), str(nick)) if nick else c.stump_voice_mode(key)
 
 
 def send_voice(peer_hex, mode, data):
@@ -427,19 +430,17 @@ def stump_close(key, forget=False):
 def stump_dm_e2e(key, nick):
     """The encryption status of a private conversation, for the icon by its menu. It follows the
     way a message would go now. Over Wi-Fi: fetches, checks and remembers the person's key. Over
-    LoRa: sealed to someone whose key we have ("via": "lora"), else "lora", through the Stump.
+    LoRa: sealed to someone whose key we have ("via": "lora"); else the Stump is asked who they
+    are; "lora": through the Stump, which can read it ("why": "no_key" when it has none).
     -> JSON {state: locked|waiting|not_secure|changed|lora|na, code?, new_pub?, warn?, mine,
-    mine_why, via?, plain (their last message came unsealed)}."""
+    mine_why, via?, why?, plain (their last message came unsealed)}."""
     c = _need()
     route = _reply_key(c, key)
     name, keys = str(nick or "").lstrip("~"), c.same_stump(route)
     if route.startswith("mesh:"):
-        sess = c.session(route)
-        person = sess.direct_person(name)
-        if person is None:
-            return json.dumps({"state": "lora"})
-        return json.dumps({"state": "locked", "via": "lora", "mine": True, "code": sess._safety_code(person["pub"]),
-                           "plain": c.store.last_received_plain(keys, name)})
+        st = c.session(route).lora_status(name)
+        st["plain"] = st["state"] == "locked" and c.store.last_received_plain(keys, name)
+        return json.dumps(st)
     sess = c.sessions.get(route)
     if sess is None or not hasattr(sess, "ensure_peer_key"):
         return json.dumps({"state": "na"})
@@ -611,7 +612,9 @@ def stump_dm_thread(key, nick):
     for r in rows:
         if r.get("audio_mode") is not None:
             r["audio_ms"] = r.get("audio_ms") or _codec2_ms(r)
-            r["audio_playable"] = r["audio_mode"] in PLAYABLE and bool(r.get("audio_len"))
+            # (part of an Opus file isn't one: it plays once all its pieces are in)
+            r["audio_playable"] = r["audio_mode"] in PLAYABLE and bool(r.get("audio_len")) and not (
+                r["state"] == "receiving" and r["audio_mode"] == OPUS_OGG)
     return _j(rows)
 
 
@@ -639,6 +642,12 @@ def stump_unblock_nick(key, nick):
 def stump_send_voice(key, nick, mode, data):
     c = _need()
     return c.session(_reply_key(c, key)).send_voice_dm(nick, mode, bytes(data))
+
+
+def stump_resend_voice(key, nick, dm_id):
+    """A voice note that didn't get through, again (or only the pieces that are missing)."""
+    c = _need()
+    return c.session(_reply_key(c, key)).resend_voice(nick, int(dm_id)) or -1
 
 
 def stump_dm_audio(dm_id):

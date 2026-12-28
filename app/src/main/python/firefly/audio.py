@@ -7,6 +7,7 @@ LXMF audio modes (LXMF.AM_*): Codec 2 3-9 are raw frames back to back;
 # Codec 2: mode -> (bytes per frame, ms per frame). 1 and 2 (450) left Codec 2 in 1.2.
 CODEC2_FRAMES = {3: (4, 40), 4: (6, 40), 5: (7, 40), 6: (7, 40), 7: (8, 40), 8: (6, 20), 9: (8, 20)}
 OPUS_OGG = 16
+VOICE_DEFAULT_CODEC2 = 4       # Codec 2 1200: what goes over LoRa unless another Codec 2 mode is chosen
 PLAYABLE = set(CODEC2_FRAMES) | {OPUS_OGG}
 MAX_VOICE_BYTES = 64 * 1024
 VOICE_MIN_MS, VOICE_MAX_MS = 600, 15000
