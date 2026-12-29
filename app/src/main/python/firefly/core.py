@@ -543,7 +543,18 @@ class Core:
                 if tries + 1 >= (len(self.BEACON_AGAIN_S) if self.store.stump_node(mesh_key(h)) else 1):
                     self._beacon_again.pop(h, None)         # that was the last time
 
-    def _on_stump_beacon(self, lxmf_hex, name, version, http=None, boot=None, fresh=True, release=None):
+    def set_voice_rule(self, key, rule):
+        """This Stump says whether it takes voice notes over LoRa: for all its entries here."""
+        for k in self.same_stump(key):
+            n = self.store.stump_node(k)
+            if n and n.get("voice_lora") != rule:
+                self.store.upsert_stump_node(k, n["transport"], n["address"], voice_lora=rule)
+
+    def voice_rule(self, key):
+        """"off", "codec2", "opus", or None: this Stump hasn't said (an older one)."""
+        return next((r for r in ((self.store.stump_node(k) or {}).get("voice_lora") for k in self.same_stump(key)) if r), None)
+
+    def _on_stump_beacon(self, lxmf_hex, name, version, http=None, boot=None, fresh=True, release=None, voice=None):
         """fresh: the beacon came from the Stump now (a relay's remembered copy isn't hearing
         it: it doesn't make it online, and its old boot id isn't a restart)."""
         first = lxmf_hex not in self.stumps
@@ -567,6 +578,9 @@ class Core:
             self._introduce_to_stump(lxmf_hex)
         else:
             self.store.upsert_stump_node(mesh_key(lxmf_hex), "mesh", lxmf_hex, name=name, **rel)
+        # (a remembered copy may be from before the admin changed it: it only fills a gap)
+        if fresh or voice and self.voice_rule(mesh_key(lxmf_hex)) is None:
+            self.set_voice_rule(mesh_key(lxmf_hex), voice)
 
     def _introduce_to_stump(self, lxmf_hex):
         """The first time this run we hear a Stump itself: our announce, so it has our key before

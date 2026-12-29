@@ -644,6 +644,13 @@ def stump_send_voice(key, nick, mode, data):
     return c.session(_reply_key(c, key)).send_voice_dm(nick, mode, bytes(data))
 
 
+def stump_voice_to(key, nick):
+    """Can a voice note go to this person now? -> JSON {ok, why?: stump|person, said?}. (May ask the
+    Stump over Wi-Fi: not from the screen's own thread.)"""
+    c = _need()
+    return json.dumps(c.session(_reply_key(c, key)).voice_to(str(nick or "")))
+
+
 def stump_resend(key, nick, dm_id):
     """A private message that didn't get through, again: a text, or a voice note (only the pieces
     that are missing). The way it would go now. -> its id."""

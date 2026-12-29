@@ -220,6 +220,41 @@ i = api.stump_send_voice(mesh, "eve", 16, OPUS)
 check("...whole, LXMF opens the link", wait(lambda: dm(i)["state"] == "delivered") and len(to(eve_addr)) == 1
       and e2e.sound_of(to(eve_addr)[0].fields)["voice"] == (16, OPUS), (dm(i), len(out)))
 
+# ================================================================ each Stump's own rule for LoRa
+from RNS.vendor import umsgpack
+from firefly import stump
+def may(k, nick): return json.loads(api.stump_voice_to(k, nick))
+def beacon(rule, fresh=True, h=rrc.node_lxmf, name="Fake"):
+    c._on_stump_beacon(h, name, "Beta A", [], boot="v1", release="1.0.0-beta.162", fresh=fresh, voice=rule)
+data = lambda caps: umsgpack.packb(["stump", "Beta A", "Bois", bytes(16), [], caps])
+check("the beacon says it: off, codec2, opus", [stump.voice_rule(stump.beacon_caps(data({"vl": v})).get("vl")) for v in ("off", "codec2", "opus", "loud", 3)]
+      == ["off", "codec2", "opus", None, None])
+check("...an older Stump's doesn't", stump.voice_rule(stump.beacon_caps(data({"r": "1.0.0-beta.161"})).get("vl")) is None)
+check("a Stump that doesn't say: voice notes go", c.voice_rule(mesh) is None and may(mesh, "bob") == {"ok": True})
+beacon("off"); out.clear()
+check("a Stump that takes none over LoRa: known", may(mesh, "bob") == {"ok": False, "why": "stump"}, may(mesh, "bob"))
+i = api.stump_send_voice(mesh, "bob", 4, C2)
+check("...nothing leaves, and it says why", dm(i)["state"] == "failed" and "no voice notes over LoRa" in dm(i)["reason"] and not out, (dm(i), len(out)))
+t = api.stump_send_dm(mesh, "bob", "text")
+check("...texts still go", wait(lambda: dm(t)["state"] == "delivered"), dm(t))
+other = "ab" * 16
+beacon("codec2", h=other, name="Bois")
+check("another Stump that takes them: its own answer", may("mesh:" + other, "bob") == {"ok": True} and not may(mesh, "bob")["ok"])
+beacon("codec2", fresh=False)
+check("an old copy of its beacon changes nothing", c.voice_rule(mesh) == "off", c.voice_rule(mesh))
+beacon("codec2")
+check("the admin turns them on: known from its next beacon", may(mesh, "bob") == {"ok": True})
+j = api.stump_resend(mesh, "bob", i)
+check("...and the note goes, sent again", j > 0 and wait(lambda: dm(j) and dm(j)["state"] == "delivered"), j)
+api.settings_set(json.dumps({"stump_prefer": "wifi"}))
+rrc.voice_lora = "off"
+check("over Wi-Fi the poll says it too, for its LoRa side", wait(lambda: c.voice_rule(mesh) == "off"), c.voice_rule(mesh))
+check("...over Wi-Fi, someone on the Wi-Fi can still get one", may(key, "bob") == {"ok": True}, may(key, "bob"))
+check("...someone on LoRa can't, in the Stump's words", may(key, "eve") == {"ok": False, "why": "person",
+      "said": "No voice notes to LoRa here (the admin's setting)."}, may(key, "eve"))
+was = c.sessions[key].pipe.voice_plan; c.sessions[key].pipe.voice_plan = lambda n: {"no": "x", "unknown": True}
+check("...a Stump that didn't answer isn't a no", may(key, "eve") == {"ok": True}); c.sessions[key].pipe.voice_plan = was
+
 api.stump_dm_delete(key, "eve")
 check("a deleted conversation keeps no sound of its unfinished notes",
       c.store._read("SELECT COUNT(*) AS n FROM voice_pieces WHERE bits IS NOT NULL AND peer=?", (eve_addr,))[0]["n"] == 0)

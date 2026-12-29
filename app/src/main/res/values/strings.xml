@@ -478,5 +478,6 @@
     <string name="voice_sending">sending %1$s</string>
     <string name="voice_receiving">receiving %1$s</string>
     <string name="voice_send_rest">%1$s there · tap to send the rest</string>
+    <string name="voice_none_lora">This Stump takes no voice notes over LoRa (its admin\'s setting).</string>
     <string name="who_more">+%1$d not listed</string>
 </resources>

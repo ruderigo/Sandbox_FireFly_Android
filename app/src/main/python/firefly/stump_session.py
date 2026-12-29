@@ -44,6 +44,7 @@ BUSY_RETRY_S = 2
 DIRECT_FROM_BETA = 156      # a Stump that carries messages to and from its people's own addresses
 KEY_FROM_BETA = 159         # ...and says over LoRa who someone is (/key bob)
 NOT_WHOLE = "not sent whole"
+NO_VOICE = "this Stump takes no voice notes over LoRa (its admin's setting)"
 KEY_CHANGED = "their key changed. Tap the ⚠ at the top, compare the code, then send again"
 VOICE_REQUEST_MAX = 8000    # bytes of sealed pieces in one request, as the Stump's own page sends them
 VOICE_SEALED_MAX = 16384    # a whole sealed voice note, at most
@@ -235,7 +236,7 @@ class WifiPipe:
             d = None
         if isinstance(d, dict) and (d.get("no") or d.get("asking") or d.get("mode")):
             return d
-        return {"no": "couldn't ask the Stump; send it again"}
+        return {"no": "couldn't ask the Stump; send it again", "unknown": True}
 
     key_note = ""       # why the Stump doesn't have our sealing key: shown in the conversation
 
@@ -1367,6 +1368,19 @@ class StumpSession:
         copy = e2e.seal_note(me, me.get_public_key().hex(), self.core.address, self.core.address, label, whole, ts)
         return {"pieces": bool(plan.get("lora")), "bodies": bodies, "copy": copy, "ms": duration_ms(mode, data) or 0}, None
 
+    def voice_to(self, nick):
+        """Can a voice note go to `nick` from here, the way it would go now? Each Stump's admin
+        decides about LoRa. -> {"ok": True}, or {"ok": False, "why": "stump" (none over LoRa on
+        this one) | "person" (not to them: "said", the Stump's words)}. Yes when it doesn't say."""
+        if self.pipe.kind == MESH:
+            return {"ok": True} if self.core.voice_rule(self.key) != "off" else {"ok": False, "why": "stump"}
+        plan = self.pipe.voice_plan((nick or "").lstrip("~")) or {}
+        if not plan.get("no") or plan.get("unknown"):
+            return {"ok": True}
+        # ("✗ No voice notes to LoRa here (the admin's setting): not sent." Nothing was: without that.)
+        said = re.sub(r"\s*:[^:]{1,20}\.$", ".", str(plan["no"]).lstrip("✗ "))
+        return {"ok": False, "why": "person", "said": said[:200]}
+
     def voice_mode_to(self, nick, mode):
         """The codec for a voice note to `nick`, asked before it's encoded: `mode`, the one chosen,
         unless it's Opus and would go over LoRa in pieces. Then Codec 2: 15 s are 9 pieces, not 50."""
@@ -1566,6 +1580,8 @@ class StumpSession:
     def _voice_out(self, dm_id, nick, mode, data, ts, start=0):
         """`start`: the first piece to send, when it goes in pieces and the others are there."""
         if self.pipe.kind == MESH:
+            if not self.voice_to(nick)["ok"]:
+                return self.dm_failed(dm_id, f"not sent: {NO_VOICE}")
             self._by_lora(dm_id, nick, lambda p: self._voice_direct(dm_id, nick, p, mode, data, ts, start),
                           lambda: self._voice_through(dm_id, nick, mode, data, ts))
         else:
@@ -1961,6 +1977,9 @@ class StumpSession:
             self.nick = data["nick"]
             fields["nick"] = self.nick
         fields["topic"] = data.get("topic") or ""
+        rule = stump.voice_rule(data.get("voice_lora"))
+        if rule and rule != self.core.voice_rule(self.key):
+            self.core.set_voice_rule(self.key, rule)
         hw = data.get("hw")
         if isinstance(hw, dict) and hw.get("state") in ("none", "online", "connecting", "error"):
             self.hw = {"state": hw["state"], "title": str(hw.get("title") or "")[:300]}

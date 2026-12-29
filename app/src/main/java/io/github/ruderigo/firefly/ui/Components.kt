@@ -146,11 +146,12 @@ fun Field(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifi
 
 /**
  * Message box. [counter] shows the LoRa budget for the text being typed.
- * With [onVoice], an empty box offers "Hold to talk" instead of Send.
+ * With [onVoice], an empty box offers "Hold to talk" instead of Send. [note]: a line above an
+ * empty box, such as why there are no voice notes here.
  */
 @Composable
 fun Composer(hint: String, counter: @Composable (String) -> Unit = {}, onVoice: ((io.github.ruderigo.firefly.audio.Recorded) -> Unit)? = null,
-             draft: MutableState<String>? = null, onSend: (String) -> Unit) {
+             draft: MutableState<String>? = null, note: String? = null, onSend: (String) -> Unit) {
     // [draft] lets the screen put text in the box (a plugin's !word); otherwise the box keeps its own.
     val own = remember { mutableStateOf("") }
     var text by (draft ?: own)
@@ -158,6 +159,8 @@ fun Composer(hint: String, counter: @Composable (String) -> Unit = {}, onVoice: 
     Column(Modifier.fillMaxWidth().background(Amber.Sidebar).navigationBarsPadding().imePadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Amber.Border))
         if (onVoice != null) RecordingBar(recording)
+        if (note != null && text.isBlank()) Text(note, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp),
+            style = MaterialTheme.typography.labelSmall.copy(color = Amber.Muted))
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.Bottom) {
             Field(text, { text = it }, Modifier.weight(1f).heightIn(min = 44.dp, max = 160.dp), hint = hint, singleLine = false)
             Spacer(Modifier.width(8.dp))

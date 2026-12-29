@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS stump_nodes (
     active       INTEGER DEFAULT 1,
     lxmf         TEXT,                 -- the node's LXMF address (Wi-Fi: from the poll's node field)
     auth_boot    TEXT,                 -- the Stump's boot id when it accepted our /auth (LoRa)
-    release      TEXT                  -- its full release from its beacon ("1.0.0-beta.72")
+    release      TEXT,                 -- its full release from its beacon ("1.0.0-beta.72")
+    voice_lora   TEXT                  -- voice notes over LoRa, its admin's setting: off | codec2 | opus; NULL: not said
 );
 CREATE TABLE IF NOT EXISTS stump_lines (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,7 +161,7 @@ class Store:
         self.db.execute("UPDATE stump_dms SET state='unconfirmed' WHERE outgoing=1 AND state IN ('pending', 'sending')")
         if "lxmf" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_nodes)")}:
             self.db.execute("ALTER TABLE stump_nodes ADD COLUMN lxmf TEXT")
-        for col in ("auth_boot", "release"):
+        for col in ("auth_boot", "release", "voice_lora"):
             if col not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_nodes)")}:
                 self.db.execute(f"ALTER TABLE stump_nodes ADD COLUMN {col} TEXT")
         if "local_state" not in {r[1] for r in self.db.execute("PRAGMA table_info(stump_lines)")}:
@@ -341,7 +342,7 @@ class Store:
     # ---------------------------------------------------------------- stump nodes
     def upsert_stump_node(self, key, transport, address, **fields):
         allowed = {"name", "room", "nick", "topic", "rooms", "users", "stumps", "auth", "auth_detail",
-                   "online", "last_seen", "active", "lxmf", "auth_boot", "release"}
+                   "online", "last_seen", "active", "lxmf", "auth_boot", "release", "voice_lora"}
         with self.lock:
             if not self.db.execute("SELECT 1 FROM stump_nodes WHERE key=?", (key,)).fetchone():
                 self._write("INSERT INTO stump_nodes(key, transport, address, auth) VALUES (?,?,?,'none')",

@@ -222,7 +222,7 @@ class BeaconHandler:
             fresh = fresh_announce(self.seen, destination_hash, announce_blob(destination_hash, announce_packet_hash),
                                    is_path_response, self.BEACON_WINDOW_S)
             self.on_stump(*info, beacon_http(app_data), boot=beacon_boot(app_data), fresh=fresh,
-                          release=beacon_release(app_data))
+                          release=beacon_release(app_data), voice=voice_rule(beacon_caps(app_data).get("vl")))
 
 
 # Rooms renamed in Stump 1.0.0-beta.4: #lxmf is #lora-mesh (LoRa phones and handhelds
@@ -314,6 +314,15 @@ def beacon_release(app_data):
     short name ("Beta A"), so what it can do goes by this. None when absent."""
     r = beacon_caps(app_data).get("r")
     return r if isinstance(r, str) and 0 < len(r) <= 40 else None
+
+
+VOICE_RULES = ("off", "codec2", "opus")
+
+
+def voice_rule(v):
+    """A Stump's own setting for voice notes over LoRa, from its beacon (caps["vl"]) or its poll
+    ("voice_lora"): "off", "codec2" or "opus". None: it doesn't say (older Stumps)."""
+    return v if isinstance(v, str) and v in VOICE_RULES else None
 
 
 _ADDRESS_TEXT = re.compile(r"^(?:[a-z][a-z0-9+.-]*://)?<?([0-9a-f]{32})>?(?:[:/?#].*)?$")

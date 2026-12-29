@@ -685,6 +685,20 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                 delay(if (ready) 30_000L else 4_000L)
             }
         }
+        // Each Stump's admin decides about voice notes over LoRa: no button when none can go.
+        var voice by remember(key, nick, route) { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(key, nick, route) {
+            while (true) {
+                try { voice = withContext(Dispatchers.IO) { Engine.obj("stump_voice_to", key, nick) } }
+                catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                catch (_: Exception) { }
+                delay(30_000L)
+            }
+        }
+        val noVoice = voice?.takeIf { !it.optBoolean("ok", true) }?.let {
+            if (it.optString("why") == "stump") stringResource(R.string.voice_none_lora)
+            else it.optString("said").ifBlank { stringResource(R.string.voice_none_lora) }
+        }
         val e2eState = e2e?.optString("state")
         TopBar(nick, stringResource(R.string.dm_via, node.nameText()), back) {
             if (e2eState != null && e2eState != "na") E2eIcon(e2e!!) { pub ->
@@ -737,15 +751,16 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
             }
         }
         val scope = rememberCoroutineScope()
+        val sendNote: (io.github.ruderigo.firefly.audio.Recorded) -> Unit = { rec ->
+            scope.launch(Dispatchers.Default) {
+                // Same setting as any chat (Opus by default); Codec 2 when it goes in pieces over LoRa.
+                val mode = Engine.call("voice_mode_for_stump", key, nick).toIntOrNull() ?: Opus.MODE_OGG
+                val bits = VoiceEncoder.encode(rec, mode)
+                if (bits != null) Engine.call("stump_send_voice", key, nick, mode, bits)
+            }
+        }
         Composer(stringResource(R.string.dm_hint, nick), counter = { if (key.startsWith("mesh:")) PacketCounter("/msg $nick $it") },
-            onVoice = { rec ->
-                scope.launch(Dispatchers.Default) {
-                    // Same setting as any chat (Opus by default); Codec 2 when it goes in pieces over LoRa.
-                    val mode = Engine.call("voice_mode_for_stump", key, nick).toIntOrNull() ?: Opus.MODE_OGG
-                    val bits = VoiceEncoder.encode(rec, mode) ?: return@launch
-                    Engine.call("stump_send_voice", key, nick, mode, bits)
-                }
-            }) {
+            note = noVoice, onVoice = if (noVoice == null) sendNote else null) {
             Engine.fire("stump_send_dm", key, nick, it)
         }
     }

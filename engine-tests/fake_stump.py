@@ -82,6 +82,7 @@ class FakeRRC:
         self.hold_next = False          # the next sealed DM waits for its reader
         self.lora_people = set()        # nicks (lower) reached over LoRa: "via"/"max" in /rrc/key
         self.sealed_voice = False       # carries sealed voice notes (Stump 1.0.0-beta.158)
+        self.voice_lora = None          # voice notes over LoRa: off | codec2 | opus; None: doesn't say (up to beta.161)
         self.voice_how = {}             # nick (lower) -> what ?for= answers, instead of the usual
         self.voice_got = []             # (kind "1" | "p" | "me", to, ms, part, body) as they came
         self.fail_next_registers = 0    # >0: reject that many register POSTs (a transient first miss)
@@ -351,6 +352,8 @@ class FakeRRC:
     def voice_plan(self, nick):
         """GET /rrc/voice?for=: how a note to them goes."""
         n = nick.lower()
+        if self.voice_lora == "off" and n in self.lora_people:
+            return {"no": "✗ No voice notes to LoRa here (the admin's setting): not sent."}
         return self.voice_how.get(n) or ({"mode": 4, "lora": True} if n in self.lora_people else {"mode": 16})
 
     def voice_sealed(self, key, kind, to, ms, part, body):
@@ -418,6 +421,7 @@ class FakeRRC:
                     "rooms": sorted(self.rooms), "messages": msgs, "dms": dms,
                     "users": [x["nick"] for x in self.users.values() if x["room"] == u["room"]], "stumps": [],
                     **({"boot": self.boot} if self.boot else {}),
+                    **({"voice_lora": self.voice_lora} if self.voice_lora else {}),
                     "held": dict(self.held.get(key, {})),
                     "people": [[x["nick"], x["room"], int(bool(x.get("away")))] for x in self.users.values()],
                     "e2e": key in self.key_registered,          # our sealing key is still held (E2E over Wi-Fi)

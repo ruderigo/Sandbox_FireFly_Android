@@ -478,5 +478,6 @@
     <string name="voice_sending">enviando %1$s</string>
     <string name="voice_receiving">recibiendo %1$s</string>
     <string name="voice_send_rest">%1$s llegaron · toca para enviar el resto</string>
+    <string name="voice_none_lora">Este Tronco no acepta notas de voz por LoRa (ajuste del admin).</string>
     <string name="who_more">+%1$d sin mostrar</string>
 </resources>

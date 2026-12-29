@@ -478,5 +478,6 @@
     <string name="voice_sending">envoi %1$s</string>
     <string name="voice_receiving">réception %1$s</string>
     <string name="voice_send_rest">%1$s arrivés · touchez pour envoyer le reste</string>
+    <string name="voice_none_lora">Cette Bûche ne prend pas de notes vocales par LoRa (réglage de l\'admin).</string>
     <string name="who_more">+%1$d non affichés</string>
 </resources>
