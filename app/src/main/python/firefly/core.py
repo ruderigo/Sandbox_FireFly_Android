@@ -1244,7 +1244,7 @@ class Core:
         """A message from the own address of someone we know at a Stump goes in that conversation,
         unless we last wrote with them in Chats. (Someone in a browser is only at the Stump.)
         -> True if it's filed (or a repeat)."""
-        self.newcomers.use_told(peer)
+        self.newcomers.read_word(peer, lxm)
         p = self.store.person_at(peer)
         if p is None or not self.in_browser(peer, p) and self.store.last_message_at(peer) > p["at"]:
             return False
@@ -1261,8 +1261,6 @@ class Core:
     def _on_piece(self, peer, lxm, piece, verified):
         """A numbered piece of a voice note (a browser's, over LoRa): in the Stump conversation with
         them, or in Chats, by the same rule as a text (_file_direct)."""
-        if verified:
-            self.newcomers.use_told(peer)
         p = self.store.person_at(peer) if verified else None
         if p is not None and self.stump_blocks(p["node"], p["nick"]):
             return
@@ -1315,10 +1313,11 @@ class Core:
         elif not got["dm_id"]:
             self._notify_chat(peer, "", body, True)
 
-    def _notify_chat(self, peer, text, label=None, audio=False, **unchecked):
-        """A message in Chats: its notification, or later as what it turns out to be (Newcomers)."""
+    def _notify_chat(self, peer, text, label=None, audio=False, forged=False, **unchecked):
+        """A message in Chats: its notification, or later as what it turns out to be (Newcomers).
+        `forged`: its signature is wrong. It says nothing of who has that address, so nobody's asked."""
         n = {"type": "message", "peer": peer, "name": (self.store.peer(peer) or {}).get("name"), "text": text, "audio": audio}
-        if not self.newcomers.wrote(peer, dict(n, label=label), **unchecked):
+        if forged or not self.newcomers.wrote(peer, dict(n, label=label), **unchecked):
             self.emit(n)
 
     def in_browser(self, peer, p):
@@ -1326,7 +1325,13 @@ class Core:
         return p.get("kind") == "page" or self._takes_one_packet(peer)
 
     def nick_of(self, p, peer):
-        """Their nick as they write it: keys are kept in lower case."""
+        """Their nick as they write it: keys are kept in lower case. The one our conversation has, else
+        as their Stump signed it, else as their announce has it."""
+        if p.get("at"):
+            return p["nick"]
+        signed = (self.newcomers.asked.get(peer) or {}).get("nick") or ""
+        if signed.lower() == p["nick"].lower():
+            return signed
         name = (self.store.peer(peer) or {}).get("name") or ""
         return name + p["nick"][len(name):] if name and p["nick"].islower() and \
             p["nick"].split("@")[0] == name.lower() else p["nick"]
@@ -1461,6 +1466,7 @@ class Core:
         else:
             late = not verified and not attachments and unknown_source(lxm)     # its writer's key isn't here yet
             self._notify_chat(peer, content, voice_label(*audio) if audio else None, bool(audio),
+                              forged=not verified and not unknown_source(lxm),
                               **({"msg_id": msg_id, "lxm": lxm} if late else {}))
 
     def _text_of(self, lxm):

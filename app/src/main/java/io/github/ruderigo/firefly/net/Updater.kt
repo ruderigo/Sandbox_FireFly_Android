@@ -39,11 +39,15 @@ object Updater {
         companion object {
             fun from(s: String?): Release? = runCatching {
                 val o = JSONObject(s ?: return null)
-                Release(o.getString("version"), o.optString("notes"), o.getString("url"), o.optLong("size", -1),
+                Release(o.getString("version"), notesOf(o, "notes"), o.getString("url"), o.optLong("size", -1),
                     o.optString("sha256").takeIf { it.length == 64 })
             }.getOrNull()
         }
     }
+
+    /** A release without notes has none: Android reads JSON's null as the word "null" (and we kept it, up to 0.8.14). */
+    private fun notesOf(o: JSONObject, key: String): String =
+        if (o.isNull(key)) "" else Versions.notes(o.optString(key))
 
     sealed class State {
         object Idle : State()
@@ -134,7 +138,7 @@ object Updater {
             }, betas)
             if (i < 0) return null
             val o = rows[i]; val a = apk(o)!!
-            return Release(o.optString("tag_name").removePrefix("v"), o.optString("body").trim().take(1200),
+            return Release(o.optString("tag_name").removePrefix("v"), notesOf(o, "body"),
                 a.getString("browser_download_url"), a.optLong("size", -1),
                 a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 })
         } finally {

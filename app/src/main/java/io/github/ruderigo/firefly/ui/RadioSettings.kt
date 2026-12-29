@@ -81,7 +81,7 @@ fun RadioChannelEditor() {
             if (st == "online" && r.optBoolean("confirmed") && Math.abs(r.optLong("frequency") - want) <= 100) {
                 show(ctx.getString(R.string.radio_confirmed, "%.3f".format(want / 1e6)), ok = true); retuneTo = null; return@LaunchedEffect
             }
-            if (st == "refused" && fresh) { show(r.optString("detail"), ok = false); retuneTo = null; return@LaunchedEffect }
+            if (st == "refused" && fresh) { show(Said.of(ctx, r.optString("detail")), ok = false); retuneTo = null; return@LaunchedEffect }
             if (st in listOf("off", "no devices")) { show(ctx.getString(R.string.radio_saved_no_rnode), ok = true); retuneTo = null; return@LaunchedEffect }
         }
         show(ctx.getString(R.string.radio_not_confirmed), ok = false)

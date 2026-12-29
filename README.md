@@ -15,11 +15,26 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.14-beta.163** (sandbox, for Stump 1.0.0.b.163; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.15-beta.164** (sandbox, for Stump 1.0.0.b.164; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.15-beta.164: a first message says which Stump it comes from; French and Spanish everywhere
+
+- **Someone new at a Stump writes to you over LoRa: straight to the Stump's conversation.**
+  From Stump 1.0.0-beta.164 their first message says inside, sealed, "alice, at this
+  Stump", signed by that Stump for you alone. It never shows in Chats, and nothing is
+  asked on the radio. Without it (an older Stump), the Stump is asked, as before.
+- **Why a message failed is in your phone's language,** and so is why a Stump doesn't
+  answer, what the radio says, and why an address is refused. It was all in English.
+  What a Stump answers itself stays in its own words.
+- **FireFly can have its own language:** Android 13 and later, Settings → Apps → FireFly →
+  Language.
+- **No more "null" under an available update.** What's new shows there instead.
+- **"Not sent" is said once,** not twice, on a private message.
+- **A message with a wrong signature no longer makes the phone ask a Stump** who wrote it.
 
 ### 0.8.14-beta.163: opening a Stump over LoRa, and seeing what it's doing
 
@@ -37,8 +52,6 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
 - **Fewer announces** when a Stump is opened.
 - **On Wi-Fi,** a short loading screen while a Stump that just started meets the
   others, 30 s at most. You can go in at once.
-- **Ready for the next Stump:** it will say by itself who someone is, just before
-  their first message, which then never shows in Chats.
 
 ### 0.8.13-beta.162: a private message from someone at a Stump is at the Stump, not in Chats
 

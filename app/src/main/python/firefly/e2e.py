@@ -113,6 +113,30 @@ def cut_note(mode, bits, note):
     return [(f"\u266a {i + 1}/{len(parts)}", _piece_fields(note, i, len(parts), mode, p)) for i, p in enumerate(parts)]
 
 
+def where_from(fields):
+    """Who writes, and from which Stump, said inside their first message (Stump 1.0.0-beta.164,
+    claude/reply-label-stump-people.md): {0xFB: "at", 0xFC: [name, the Stump's address, its signature]}.
+    -> (name, address in hex, signature) or None. The signature is still to be checked."""
+    f = fields if isinstance(fields, dict) else {}
+    d = f.get(CUSTOM_DATA)
+    if f.get(CUSTOM_TYPE) not in ("at", b"at") or not isinstance(d, (list, tuple)) or len(d) < 3 \
+            or not all(isinstance(x, (bytes, bytearray)) for x in d[:3]) or len(d[1]) != 16 or len(d[2]) != 64:
+        return None
+    try:
+        name = bytes(d[0]).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    # A nick there is one word; "alice@Qwerty" is how another Stump calls her.
+    if not name.isprintable() or not 0 < len(name) <= 60 or any(c.isspace() for c in name) or "@" in name:
+        return None
+    return name, bytes(d[1]).hex(), bytes(d[2])
+
+
+def at_text(writer, reader, name):
+    """What the Stump signs there: for this writer, this reader and this name only."""
+    return f"stump-at:{writer}:{reader}:{name}".encode()
+
+
 def sound_of(fields):
     """What a message's fields hold: {"voice": (mode, bytes)}, {"piece": {note, i, n, mode, bits}} or {}."""
     if not isinstance(fields, dict):

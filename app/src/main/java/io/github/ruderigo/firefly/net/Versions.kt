@@ -26,6 +26,13 @@ object Versions {
 
     fun isBeta(name: String?) = parse(name)?.get(3) == 0
 
+    /** What a release says of itself, short enough for the screen: whole lines, and never the word "null". */
+    fun notes(text: String, most: Int = 1200): String {
+        val t = text.replace("\r\n", "\n").trim()
+        if (t == "null" || t.length <= most) return if (t == "null") "" else t
+        return t.take(most).substringBeforeLast("\n").trimEnd() + "\n…"
+    }
+
     /** A release as GitHub lists it, reduced to what choosing needs. */
     data class Listed(val tag: String, val draft: Boolean, val prerelease: Boolean, val apk: Boolean)
 

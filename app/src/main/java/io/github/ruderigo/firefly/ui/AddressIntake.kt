@@ -52,7 +52,7 @@ fun AddressHandler(onStump: (String) -> Unit, onPerson: (String) -> Unit) {
             "stump", "person" -> adding = r.text to c.optString("kind")
             "ask" -> if (r.prefer != null) adding = r.text to r.prefer
                      else asking = c.put("text", r.text)
-            else -> refused = c.optString("error").takeIf { it.isNotBlank() && it != "null" }
+            else -> refused = c.optString("error").takeIf { it.isNotBlank() && it != "null" }?.let { Said.of(ctx, it) }
                 ?: ctx.getString(R.string.scan_not_address, r.text.trim().take(40))
         }
     }
@@ -61,7 +61,7 @@ fun AddressHandler(onStump: (String) -> Unit, onPerson: (String) -> Unit) {
         val r = Engine.obj("address_add", text, kind)
         adding = null
         val err = r.optString("error").takeIf { it.isNotBlank() && it != "null" }
-        if (err != null) { refused = err; return@LaunchedEffect }
+        if (err != null) { refused = Said.of(ctx, err); return@LaunchedEffect }
         if (r.optString("kind") == "stump") {
             val short = "<" + r.optString("key").substringAfter(":").take(8) + ">"
             Toast.makeText(ctx, ctx.getString(if (r.optBoolean("new")) R.string.add_stump_added else R.string.add_stump_known, short),

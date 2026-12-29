@@ -268,12 +268,14 @@ private fun MessageRow(m: JSONObject) {
             if (!mine && !m.isNull("snr")) add("%.1f dB".format(m.optDouble("snr")))
             if (!mine && m.optString("method") == "propagated") add(stringResource(R.string.via_node))
             if (m.optInt("verified", 1) == 0) add(stringResource(R.string.unverified))
-            m.optString("attachments").takeIf { it.isNotBlank() && it != "null" }?.let { add("[$it]") }
+            m.optString("attachments").takeIf { it.isNotBlank() && it != "null" }?.let { files ->
+                add("[" + files.split(", ").map { said(it) }.joinToString(", ") + "]")
+            }
         }.joinToString("  ")
         Text(meta, style = MaterialTheme.typography.labelSmall.copy(
             color = if (m.optString("state") == "failed") Amber.Error else Amber.Dim), modifier = Modifier.padding(top = 2.dp))
         if (mine && m.optString("state") == "failed") m.optString("reason").takeIf { it.isNotBlank() && it != "null" }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error))
+            Text(said(it), style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error))
         }
     }
 }

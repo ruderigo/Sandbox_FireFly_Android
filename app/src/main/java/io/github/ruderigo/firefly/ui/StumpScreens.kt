@@ -223,7 +223,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
                 if (mesh) stringResource(R.string.via_mesh) else stringResource(R.string.via_wifi),
                 view.optString("nick").takeIf { it.isNotBlank() && it != "null" }?.let { stringResource(R.string.you_are, it) },
                 if (view.optInt("online") == 0) stringResource(R.string.unreachable) +
-                    (view.optString("offline_reason").takeIf { !mesh && it.isNotBlank() && it != "null" }?.let { ": $it" } ?: "")
+                    (view.optString("offline_reason").takeIf { !mesh && it.isNotBlank() && it != "null" }?.let { ": " + said(it) } ?: "")
                 else null,
                 chain?.takeIf { it.optBoolean("enabled") }?.let {
                     stringResource(if (it.optString("role") == "root") R.string.chain_root else R.string.chain_member)
@@ -296,7 +296,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
             }
         }
         // The propagation node is chosen from the ⋯ menu now (→ Network settings), not a banner here.
-        if (auth == "failed") Text(stringResource(R.string.verify_failed, view.optString("auth_detail")),
+        if (auth == "failed") Text(stringResource(R.string.verify_failed, said(view.optString("auth_detail"))),
             style = MaterialTheme.typography.bodySmall.copy(color = Amber.Error), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         // The navigation: the room on the left half; private messages, billboard and files as
         // icons sharing the right half (only those this Stump offers here). An icon is outlined
@@ -545,7 +545,8 @@ private fun RoomLine(l: JSONObject) {
     val lineFailed = l.optString("state") in listOf("failed", "error", "auth")
     val kind = l.optString("kind")
     val nick = l.optString("nick").takeIf { it.isNotBlank() && it != "null" }
-    val body = l.optString("body")
+    // What the engine writes itself ("the Stump has you in #main") is in the phone's language.
+    val body = l.optString("body").let { if (kind == "reply" || kind == "system") said(it) else it }
     val mono = MaterialTheme.typography.labelLarge.copy(fontWeight = null)
     val text = buildAnnotatedString {
         when (kind) {
@@ -767,7 +768,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                         "delivered" -> stringResource(R.string.dm_delivered)
                         "unconfirmed" -> stringResource(R.string.dm_unconfirmed) + "  " +
                             (if (part.isNotEmpty()) stringResource(R.string.voice_send_rest, part) else stringResource(R.string.tap_to_resend))
-                        "failed" -> stringResource(R.string.dm_failed, m.optString("reason")) + "  " + stringResource(R.string.tap_to_resend)
+                        "failed" -> whyNotSent(m.optString("reason")) + "  " + stringResource(R.string.tap_to_resend)
                         else -> ""
                     } else if (state == "receiving") "  " + stringResource(R.string.voice_receiving, part) else ""
                     // A note's bubble plays it, so its status line is what sends it again.
@@ -949,7 +950,7 @@ private fun VerifyGate(key: String, name: String, mesh: Boolean, onEnter: () -> 
                     "ok" -> Text(stringResource(R.string.verify_gate_ok),
                         style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Ember))
                     "failed" -> {
-                        Text(stringResource(R.string.verify_failed, detail.ifBlank { "?" }),
+                        Text(stringResource(R.string.verify_failed, said(detail.ifBlank { "?" })),
                             style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Error))
                         Spacer(Modifier.height(6.dp))
                         Text(stringResource(R.string.verify_gate_failed_help), style = MaterialTheme.typography.bodySmall)

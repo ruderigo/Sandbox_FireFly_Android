@@ -36,4 +36,11 @@ class VersionsTest {
         // A beta tag someone forgot to mark as a pre-release still isn't a stable release.
         assertEquals(-1, Versions.pick(listOf(Listed("v0.7.0-beta.91", false, false, true)), betas = false))
     }
+
+    @Test fun notes() {
+        assertEquals("no notes, as an older FireFly kept them", "", Versions.notes("null"))
+        assertEquals("", Versions.notes("  "))
+        assertEquals("• One\n• Two", Versions.notes("• One\r\n• Two\n"))
+        assertEquals("cut at a whole line", "• One\n…", Versions.notes("• One\n• Two is longer", most = 12))
+    }
 }

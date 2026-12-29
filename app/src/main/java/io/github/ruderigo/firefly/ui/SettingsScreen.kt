@@ -274,7 +274,7 @@ internal fun OnAir(status: JSONObject) {
             else stringResource(R.string.on_air_applying, air) to Amber.Muted
         }
         state == "connecting" -> stringResource(R.string.radio_applying) to Amber.Muted
-        state == "refused" -> r.optString("detail") to Amber.Error
+        state == "refused" -> said(r.optString("detail")) to Amber.Error
         else -> stringResource(R.string.not_on_air) to Amber.Dim
     }
     Text(text, style = MaterialTheme.typography.labelMedium.copy(color = color), modifier = Modifier.padding(top = 10.dp))

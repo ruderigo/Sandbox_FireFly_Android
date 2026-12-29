@@ -100,6 +100,9 @@ jobs:
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_newcomers.py
 
+      - name: The engine's sentences, in the app's three languages
+        run: python3 engine-tests/run_sentences.py
+
       - name: Opening a Stump over LoRa — one question for everything, one at a time
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_sync_lora.py

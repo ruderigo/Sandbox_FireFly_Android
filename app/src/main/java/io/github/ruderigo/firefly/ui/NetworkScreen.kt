@@ -84,7 +84,7 @@ fun NetworkScreen(status: JSONObject, go: (Route) -> Unit) {
                 Text(stateText, style = MaterialTheme.typography.titleMedium.copy(
                     color = when (state) { "online" -> Amber.Ember; "refused" -> Amber.Error; else -> Amber.Text }))
                 r.optString("detail").takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                    Text(said(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 }
                 Row(Modifier.padding(top = 10.dp)) {
                     Button(stringResource(if (trying && pressed == "search") R.string.searching_now else R.string.search_now),
@@ -346,7 +346,7 @@ private fun PropagationSummary(p: JSONObject, go: (Route) -> Unit) {
     if (node != null) {
         if (!p.isNull("transfer_limit_kb")) KeyValue(stringResource(R.string.prop_limit), "${p.optInt("transfer_limit_kb")} KB")
         val last = p.optDouble("last_sync", 0.0)
-        KeyValue(stringResource(R.string.sync), p.optString("state") +
+        KeyValue(stringResource(R.string.sync), said(p.optString("state")) +
             (if (last > 0) "  · " + clock(last) else "") +
             (if (!p.isNull("last_result") && p.optInt("last_result") > 0)
                 "  · " + stringResource(R.string.prop_received, p.optInt("last_result")) else ""))
