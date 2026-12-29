@@ -750,7 +750,7 @@ class StumpSession:
         self.parts = {p: {"hash": None, "at": 0.0, "data": None} for p in PARTS}
         self.sync_now, self.sync_got = {}, set()    # the running /sync: each part's hash there now; what came
         self.sync_half, self.sync_tries = 0.0, 0    # when to ask for the other half; how often we did
-        self.sync_announced = False
+        self.sync_announced, self.sync_sent_at = False, 0.0
         self.no_sync_cmd = None                     # the release of a Stump that didn't know /sync
         self.synced_at = self.heard_us_at = 0.0     # its last [SYNC]; its last word to us (it has our key and route)
         if pipe.kind == MESH:
@@ -1004,6 +1004,7 @@ class StumpSession:
         self.core.desk.ask(self.key, "sync", go, tick=self._sync_tick)
 
     def _send_sync(self):
+        self.sync_sent_at = time.time()
         self._question("/sync " + " ".join(self.parts[p]["hash"] or "-" for p in PARTS))
 
     SYNC_REST_S = 15                    # the other half of the answer: asked for after this
@@ -1060,7 +1061,8 @@ class StumpSession:
         """Its first line: our room, its rule for voice notes, each part's hash; who's here behind it."""
         now = time.time()
         self.synced_at, self.sync_now = now, p["now"]
-        if not (self.join_target and now - self.join_at < JOIN_WINDOW_S):
+        # (not while a /join is on its way, nor when the Stump moved us since we asked: this is from before)
+        if not (self.join_target and now - self.join_at < JOIN_WINDOW_S) and self.last_move_at < self.sync_sent_at:
             self._set_room(p["room"])
         if p["voice"] and p["voice"] != self.core.voice_rule(self.key):
             self.core.set_voice_rule(self.key, p["voice"])
@@ -2025,6 +2027,7 @@ class StumpSession:
         verify again now, quietly."""
         if self.pipe.kind != WIFI:
             self._landed_anew()                 # it no longer remembers the room we were in
+            self.synced_at = self.heard_us_at = 0.0     # nor us, maybe: opening it asks again, after our announce
         if self._lora_signed():
             return                              # beta.71+ over LoRa: our signed messages still prove it
         was = self.verify["state"]

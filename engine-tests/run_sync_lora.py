@@ -135,12 +135,25 @@ check("...switched on again: it can be opened", board()["state"] == "idle" and b
 quiet(); api.stump_join(K, "tea"); c._wrote_at = 0; enter(); s.on_mesh_content("[SYNC] #main codec2 p=888888 r=555555 b=101010")
 check("a /join on its way: the room it says is the one before", view()["joining"] == "tea" and view()["room"] == "main")
 s.on_mesh_content("\u2192 #tea"); check("...then we're in it", view()["room"] == "tea")
+s.on_mesh_content("[SYNC] #main codec2 p=888888 r=555555 b=101010")
+check("...the same answer once more, late: we stay there", view()["room"] == "tea", view()["room"])
 
 # ================================================================ the billboard's list
 sent.clear(); api.stump_board_lora(K); s.on_mesh_content("#110011 Back\n#100010 Pain")
 check("the list, asked for by hand: as of now, nothing new in it", [p["id"] for p in board()["posts"]] == ["110011", "100010"] and board()["fresh"] and not board()["news"], board())
 quiet(); enter(); s.on_mesh_content("[SYNC] #tea codec2 p=888888 r=555555 b=202020\n[BOARD 202020] 2 #120012 Chaises")
 check("a new notice since: the icon says so, the list says it's older", board()["news"] and not board()["fresh"] and board()["newest"] == "Chaises", board())
+
+quiet(); enter(); t = time.time(); s.on_mesh_content("[SYNC] #tea codec2 p=888888 r=555555 b=202020")
+c.store.keep_part(K, "notices", "202020", t - 900, board()["posts"]); s.board_lora.update(hash="202020", at=t - 900)
+check("the list we have is still the one there: as of now", board()["fresh"] and board()["at"] >= t - 1, board())
+s.board_lora["hash"] = "old"
+
+# ================================================================ a Stump that restarts
+c.last_announce = time.time() - 600; announced.clear(); sent.clear(); s.pipe.sent_at = time.time() - 30
+s.peer_restarted(); enter()
+check("the Stump restarted: opening it asks again, after our announce", announced == [1] and sent[-1][1].startswith("/sync "), (announced, sent))
+s.on_mesh_content("[SYNC] #tea codec2 p=888888 r=555555 b=202020")
 
 # ================================================================ after a restart of the app
 c.sessions.clear(); c.desk.items.clear()

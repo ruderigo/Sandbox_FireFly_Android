@@ -914,6 +914,8 @@ def stump_board_lora_view(key):
     b["count"], b["newest"] = (said["data"] or {}).get("count"), (said["data"] or {}).get("title")
     b["fresh"] = b.pop("hash", None) == said["hash"] and bool(said["hash"])
     b["news"] = bool(b["count"]) and not b["fresh"]
+    if b["fresh"]:
+        b["at"] = max(b["at"], said["at"])          # still so when the Stump last said
     if b["count"] == 0 and b["state"] != "off" and not b["fresh"]:          # nothing on it: nothing to ask for
         b.update(state="empty", posts=[], fresh=True, at=said["at"])
     if asked["post"] and now - asked["post"][1] > sess.BOARD_WAIT_S:
