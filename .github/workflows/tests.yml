@@ -96,6 +96,10 @@ jobs:
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_key_lora.py
 
+      - name: Private messages when answers, packets and power are lost
+        timeout-minutes: 4
+        run: bash engine-tests/ci_run.sh run_delivery.py
+
       - name: Sealed voice notes (the Stump team's example, Wi-Fi, LoRa pieces)
         timeout-minutes: 5
         run: bash engine-tests/ci_run.sh run_voice_format.py run_e2e_voice.py

@@ -709,7 +709,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                     } else Box(Modifier.widthIn(max = 320.dp).clip(Large).background(Amber.Panel)
                         .border(1.dp, Amber.DmBody.copy(alpha = if (mine) 0.5f else 0.25f), Large)
                         .clickable(enabled = mine && m.optString("state") in listOf("failed", "unconfirmed")) {
-                            Engine.fire("stump_send_dm", key, nick, m.optString("body"))      // send it again
+                            Engine.fire("stump_resend", key, nick, m.optLong("id"))      // send it again
                         }.padding(10.dp)) {
                         if (m.optString("state") == "sealed")       // it came sealed, and we don't have their key (yet)
                             Text(stringResource(R.string.e2e_unopened), style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted))
@@ -731,7 +731,7 @@ fun DmScreen(key: String, nick: String, back: () -> Unit) {
                     } else if (state == "receiving") "  " + stringResource(R.string.voice_receiving, part) else ""
                     // A note's bubble plays it, so its status line is what sends it again.
                     Text(meta, modifier = if (again) Modifier.clip(Small).clickable {
-                        Engine.fire("stump_resend_voice", key, nick, m.optLong("id"))
+                        Engine.fire("stump_resend", key, nick, m.optLong("id"))
                     }.padding(vertical = 6.dp) else Modifier, style = MaterialTheme.typography.labelSmall.copy(color = if (state == "failed") Amber.Error else Amber.Dim))
                 }
             }

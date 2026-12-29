@@ -644,10 +644,11 @@ def stump_send_voice(key, nick, mode, data):
     return c.session(_reply_key(c, key)).send_voice_dm(nick, mode, bytes(data))
 
 
-def stump_resend_voice(key, nick, dm_id):
-    """A voice note that didn't get through, again (or only the pieces that are missing)."""
+def stump_resend(key, nick, dm_id):
+    """A private message that didn't get through, again: a text, or a voice note (only the pieces
+    that are missing). The way it would go now. -> its id."""
     c = _need()
-    return c.session(_reply_key(c, key)).resend_voice(nick, int(dm_id)) or -1
+    return c.session(_reply_key(c, key)).resend(nick, int(dm_id)) or -1
 
 
 def stump_dm_audio(dm_id):

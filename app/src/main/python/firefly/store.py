@@ -600,7 +600,7 @@ class Store:
         return (row[0], bytes(row[1])) if row and row[1] is not None else (None, None)
 
     def update_dm(self, dm_id, **fields):
-        sets = [(k, v) for k, v in fields.items() if k in ("state", "reason", "msg_id", "sealed")]
+        sets = [(k, v) for k, v in fields.items() if k in ("node", "state", "reason", "msg_id", "sealed")]
         if sets:
             self._write(f"UPDATE stump_dms SET {', '.join(k + '=?' for k, _ in sets)} WHERE id=?",
                         (*[v for _, v in sets], dm_id))

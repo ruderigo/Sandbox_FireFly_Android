@@ -104,6 +104,7 @@ class Core:
         self.restarted_at = stump.Recent()      # lxmf hex -> when its boot id last changed (it restarted)
         self.met_this_run = stump.RecentSet()   # Stumps whose own beacon we've heard since starting
         self._relocate_lock = threading.Lock()
+        self._lanes = {}                        # (address, voice?) -> what waits to go straight to them (_direct)
         self._pieces_lock = threading.Lock()    # voice notes coming in pieces: one piece at a time
         self._relocate_tried = stump.Recent()   # key -> when we last asked where it went
         self.extra_ifaces = []      # AutoInterface / TCP interfaces we attached
@@ -112,6 +113,7 @@ class Core:
         self.relook_announced_at = 0.0
         self._introduced = stump.RecentSet()    # peers we've sent to this session (announced to first)
         self._beacon_asked = stump.RecentSet()  # peers whose Stump beacon we've asked a path for
+        self._beacon_again = stump.Recent()     # ...with no answer yet: hex -> (when to ask again, how often we did)
         self.blocked = set()        # LXMF addresses whose announces and messages are ignored
         self.packs = stump.RecentSet()          # LXMF addresses whose announce says they read packed text (ztext.py)
         self.iface_errors = {}
@@ -509,13 +511,37 @@ class Core:
             # Asking is faster than waiting up to 30 minutes for the next beacon. At most one
             # every BEACON_ASK_GAP_S (Nov 17): a stream of new identities can't make the phone
             # transmit on every interface, LoRa included. One skipped is asked at its next announce.
-            self._beacon_asked.add(h)
-            self._beacon_ask_at = time.time()
-            RNS.Transport.request_path(stump.beacon_hash_for(identity))
+            self._ask_beacon(h, identity)
         if fresh:
             self.announce_heard[h] = time.time()
         if h in self.stumps and fresh:
             self.store.upsert_stump_node(mesh_key(h), "mesh", h, last_seen=time.time())
+
+    BEACON_AGAIN_S = (90, 300, 900)
+
+    def _ask_beacon(self, h, identity, tries=0):
+        """Is this peer a Stump? Its beacon says so, and which release it is."""
+        self._beacon_asked.add(h)
+        self._beacon_ask_at = time.time()
+        self._beacon_again[h] = (time.time() + self.BEACON_AGAIN_S[tries], tries)
+        RNS.Transport.request_path(stump.beacon_hash_for(identity))
+
+    def _ask_beacons_again(self):
+        """An answer can get lost (LoRa), and the next beacon is up to 30 minutes away: asked again.
+        Once for anyone (most aren't Stumps: silence is their answer), up to three times for a
+        Stump in our list. Never more than one question per BEACON_ASK_GAP_S."""
+        now = time.time()
+        for h, (at, tries) in list(self._beacon_again.items()):
+            if h in self.stumps or h in self.blocked:
+                self._beacon_again.pop(h, None)
+            elif now >= at and now - self._beacon_ask_at >= BEACON_ASK_GAP_S:
+                ident = RNS.Identity.recall(bytes.fromhex(h))
+                self._beacon_again.pop(h, None)
+                if ident is None:
+                    continue
+                self._ask_beacon(h, ident, min(tries + 1, len(self.BEACON_AGAIN_S) - 1))
+                if tries + 1 >= (len(self.BEACON_AGAIN_S) if self.store.stump_node(mesh_key(h)) else 1):
+                    self._beacon_again.pop(h, None)         # that was the last time
 
     def _on_stump_beacon(self, lxmf_hex, name, version, http=None, boot=None, fresh=True, release=None):
         """fresh: the beacon came from the Stump now (a relay's remembered copy isn't hearing
@@ -736,8 +762,7 @@ class Core:
             RNS.Transport.request_path(bytes.fromhex(h))
             ident = RNS.Identity.recall(bytes.fromhex(h))
             if ident is not None and h not in self.stumps:
-                self._beacon_asked.add(h)
-                RNS.Transport.request_path(stump.beacon_hash_for(ident))
+                self._ask_beacon(h, ident)
         except Exception as e:
             RNS.log(f"Stump {h[:8]}: path request failed: {e}", RNS.LOG_WARNING)
         return {"key": key, "new": node is None}
@@ -1062,29 +1087,59 @@ class Core:
         except Exception as e:
             RNS.log(f"key of {addr[:8]} not kept: {e}", RNS.LOG_DEBUG)
 
-    def send_direct(self, dm_id, addr, pub, text, page=False, lost=None):
+    def send_direct(self, dm_id, addr, pub, text, ts, page=False, lost=None):
         """A Stump conversation's message, straight to the person: LXMF, sealed to them, in single
         packets (a browser's address takes no links). Their receipts say "delivered". `page`: they're
         in a browser, so the Stump keeps what comes while it's closed. `lost`: called when no
         receipt came."""
         self.know_person(addr, pub)
-        threading.Thread(target=self._direct_worker, args=(dm_id, addr, [(t, None) for t in e2e.cut(text)], page, 0, lost),
-                         daemon=True, name="direct-dm").start()
+        self._direct(dm_id, addr, [(t, None) for t in e2e.cut(text)], page, 0, lost, ts)
 
     def send_direct_voice(self, dm_id, addr, pub, mode, data, page, note, start=0, lost=None):
         """A voice note, the same way. To someone in a browser: numbered pieces of one packet each,
         from piece `start` on. To an app: whole (LXMF opens a link when it's more than a packet)."""
         parts = e2e.cut_note(mode, data, note) if page else [(voice_label(mode, data), e2e.note_fields(mode, data))]
         self.know_person(addr, pub)
-        threading.Thread(target=self._direct_worker, args=(dm_id, addr, parts, page, start, lost), daemon=True,
-                         name="direct-voice").start()
+        self._direct(dm_id, addr, parts, page, start, lost, None)
+
+    def _direct(self, dm_id, addr, parts, *how):
+        """Into this person's line: one message at a time, so they arrive in the order they were
+        written, a lost packet included (28 Dec: each had its own thread). Voice notes have a line
+        of their own: a text doesn't wait minutes behind one."""
+        lane = (addr, parts[0][1] is not None)
+        with self.lock:
+            waiting = self._lanes.get(lane)
+            if waiting is not None:
+                waiting.append((dm_id, addr, parts, *how))
+                return
+            self._lanes[lane] = [(dm_id, addr, parts, *how)]
+        threading.Thread(target=self._direct_lane, args=(lane,), daemon=True, name="direct-dm").start()
+
+    def _direct_lane(self, lane):
+        away = False
+        while True:
+            with self.lock:
+                if not self._lanes[lane]:
+                    del self._lanes[lane]
+                    return
+                job = self._lanes[lane].pop(0)
+            away = self._direct_worker(*job, away)
 
     DIRECT_WAIT_S = 150                 # LXMF's own tries end well before this
+    AWAY_WAIT_S = 19                    # ...two tries only (it tries every 10 s), once one got no receipt
     LINK_WAIT_S = 15 * 60               # a whole voice note over a slow link
-    ONCE_S = 9                          # one try only (LXMF tries again after 10 s)
 
-    def _direct_worker(self, dm_id, addr, parts, page, start, lost):
+    def _direct_worker(self, dm_id, addr, parts, page, start, lost, ts, away):
+        """`ts`: when a text was written (part of its id). `away`: the one before got no receipt.
+        -> did this one?, as `away` for the next."""
         voice, n, missed = parts[0][1] is not None, len(parts), False
+        no_receipt, over = set(), []            # the pieces without one; have we stopped waiting?
+
+        def late(i):
+            """A receipt after we stopped waiting (a slow road): it did arrive."""
+            no_receipt.discard(i)
+            if over and not no_receipt and not (voice and n > 1):
+                self.store.update_dm(dm_id, state="delivered", reason=None)
         try:
             if addr not in self._introduced:    # they check our signature: they need our key first
                 self._introduced.add(addr)
@@ -1095,40 +1150,49 @@ class Core:
             ident = self._recall(dest_hash)
             if ident is None:
                 self.store.update_dm(dm_id, state="failed", reason="their key isn't known")
-                return
+                return away
             self._wait_for_path(dest_hash)
             dest = RNS.Destination(ident, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
             for i in range(start, n):           # one after the other: they arrive in order
                 if self.store.dm(dm_id) is None:
-                    return                      # deleted meanwhile
+                    return away                 # deleted meanwhile
                 content, fields = parts[i]
                 # A note in pieces says how many have arrived, and goes on from there if it stops.
                 count = f"{i}/{n}" if voice and n > 1 else None
                 self.store.update_dm(dm_id, state="sending" if count else "sent", reason=count)
                 done, got = threading.Event(), []
                 lxm = LXMessage(dest, self.local, content, title="", desired_method=LXMessage.OPPORTUNISTIC, fields=fields)
-                lxm.register_delivery_callback(lambda m, g=got, d=done: (g.append(True), d.set()))
+                if ts and not voice:
+                    lxm.timestamp = ts + i / 1000       # as StumpSession.seal_dm: the same id by either way
+                no_receipt.add(i)
+                lxm.register_delivery_callback(lambda m, i=i, g=got, d=done: (g.append(True), late(i), d.set()))
                 lxm.register_failed_callback(lambda m, d=done: d.set())
                 self.router.handle_outbound(lxm)
-                done.wait(self.ONCE_S if missed else self.LINK_WAIT_S if voice and n == 1 else self.DIRECT_WAIT_S)
+                done.wait(self.LINK_WAIT_S if voice and n == 1 else self.AWAY_WAIT_S if away or missed
+                          else self.DIRECT_WAIT_S)
                 if got:
+                    away = False
                     continue
+                if not done.is_set():
+                    self.router.cancel_outbound(lxm.message_id)
                 if voice or not page:
                     # Not "failed": a Stump may be keeping it for them. And never the unsealed way instead.
                     self.store.update_dm(dm_id, state="unconfirmed", reason=count)
+                    over.append(True)
                     if lost:
                         lost()
-                    return
+                    return True
                 # Their page is closed, most likely, and the Stump keeps the text for them: the rest of
-                # it has to be there too. Once each, without waiting for receipts that won't come.
-                if not done.is_set():
-                    self.router.cancel_outbound(lxm.message_id)
+                # it has to be there too, without a long wait for receipts that won't come.
                 missed = True
-            self.store.update_dm(dm_id, state="unconfirmed" if missed else "delivered", reason=None)
+            self.store.update_dm(dm_id, state="unconfirmed" if no_receipt else "delivered", reason=None)
+            over.append(True)
             if missed and lost:
                 lost()
+            return missed
         except Exception as e:
             self.store.update_dm(dm_id, state="failed", reason=str(e)[:160])
+            return away
 
     def _file_direct(self, peer, lxm, content, audio):
         """A message from the own address of someone we know at a Stump goes in that conversation,
@@ -1647,6 +1711,7 @@ class Core:
             self.delete_conversation(address)        # cancels anything still being sent to it
             self.stumps.pop(address, None)
             self._beacon_asked.discard(address)
+            self._beacon_again.pop(address, None)
         self.store.delete_stump(key, address)
 
     def close_stump(self, key, forget=False):
@@ -1685,6 +1750,10 @@ class Core:
         while self.running:
             now = time.time()
             self._monitor_outbound()
+            try:
+                self._ask_beacons_again()
+            except Exception as e:
+                RNS.log(f"asking for a beacon again failed: {e}", RNS.LOG_WARNING)
             # A new way onto the network (radio attached, TCP connected, Wi-Fi
             # peer found): announce, so Stump nodes and peers learn our name and
             # path from a real announce, not only a path response.

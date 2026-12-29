@@ -15,11 +15,30 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.10-beta.160** (sandbox, for Stump 1.0.0.b.160; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.11-beta.161** (sandbox, for Stump 1.0.0.b.161; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.11-beta.161: private messages arrive once, in order, when things get lost
+
+From Team Stump's delivery review (28 Dec).
+
+- **The first message to someone new over LoRa could stall.** The Stump's answer
+  about who they are can come behind "→ #main", and FireFly 0.8.10 ignored it then.
+- **"Not sent" for a message that had arrived.** Over Wi-Fi, when the Stump's
+  answer is lost, a sealed text is posted again, the very same one. Still no
+  answer: "no confirmation yet". "Not sent" is only said when it's certain.
+- **Tap to send again** sends the same message, in its place, not a copy. Whoever
+  has it already sees it once (a chat page needs Stump 1.0.0-beta.162 for that).
+- **Several texts written quickly over LoRa** leave one at a time and arrive in
+  order. When someone doesn't answer, the next ones wait less.
+- **A receipt that comes late** still turns the message to "delivered".
+- **After a Stump restarts,** FireFly gives it our name again, even if it doesn't
+  ask. We were `firefly-xxxx` there.
+- **A Stump's beacon is asked for again** when its answer got lost, instead of
+  waiting up to 30 minutes for the next one.
 
 ### 0.8.10-beta.160: sealed voice notes; two people on LoRa, sealed from the first message
 

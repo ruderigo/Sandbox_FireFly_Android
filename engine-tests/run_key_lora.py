@@ -111,7 +111,14 @@ s.on_mesh_content(f"[KEY] nobody {mallory_addr} page")
 time.sleep(0.6)
 check("not signed by the Stump, inside a message, in a room, or not asked for: nothing taken",
       status("eve")["state"] == "waiting" and c.store.stump_key(K, "eve") is None and c.store.stump_key(K, "nobody") is None, status("eve"))
-s._key_answer({"nick": "eve", "addr": None, "where": "-"})
+s.on_mesh_content(f"[KEY] eve {mallory_addr} page\n→ #main")
+s.on_mesh_content(f"→ #main\n[DM] <mallory>: hi\n[KEY] eve {mallory_addr} page")
+time.sleep(0.4)
+check("...nor among other lines", status("eve")["state"] == "waiting" and c.store.stump_key(K, "eve") is None, status("eve"))
+eve, eve_addr = person()
+s.on_mesh_content(f"→ #main\n[KEY] eve {eve_addr} page")
+check("behind the room it put us back in (Stumps up to beta.161): taken", wait(lambda: status("eve")["state"] == "locked"), status("eve"))
+check("...and the room is followed", s.room == "main", s.room)
 
 # --- another key for someone we know ---
 asked.clear(); answer[0] = False

@@ -43,6 +43,7 @@ BUSY = 503                          # Stump 1.0.0-beta.24: full right now, "Retr
 BUSY_RETRY_S = 2
 DIRECT_FROM_BETA = 156      # a Stump that carries messages to and from its people's own addresses
 KEY_FROM_BETA = 159         # ...and says over LoRa who someone is (/key bob)
+NOT_WHOLE = "not sent whole"
 KEY_CHANGED = "their key changed. Tap the ⚠ at the top, compare the code, then send again"
 VOICE_REQUEST_MAX = 8000    # bytes of sealed pieces in one request, as the Stump's own page sends them
 VOICE_SEALED_MAX = 16384    # a whole sealed voice note, at most
@@ -313,8 +314,9 @@ class WifiPipe:
         item = line                             # as queued: resent as is if the Stump moved
         dm_id = sealed = None
         kept = {}                               # message ids the Stump gave our pieces -> still waiting there?
-        if isinstance(line, tuple) and line[0] == "dm":     # ("dm", nick, text, dm_id, ts)
-            _, nick, text, dm_id, ts = line
+        ready = []
+        if isinstance(line, tuple) and line[0] == "dm":     # ("dm", nick, text, dm_id, ts[, already sealed])
+            _, nick, text, dm_id, ts, *ready = line
             line = f"/msg {nick} {text}"        # (what our own bookkeeping goes by; sealed below)
             path, body_bytes, ctype = "/rrc/send", line.encode("utf-8"), "text/plain; charset=utf-8"
         elif isinstance(line, tuple):           # ("voice", nick, mode, frames, dm_id, ts)
@@ -335,23 +337,28 @@ class WifiPipe:
             return
         if dm_id is not None:
             try:
-                pieces, refused = self.session.seal_dm(nick, text, ts)
+                pieces, refused = (ready[0], None) if ready else self.session.seal_dm(nick, text, ts)
             except Exception as ex:
                 pieces, refused = None, f"couldn't be sealed ({ex})"[:160]
             if refused:                         # never sent unsealed instead
                 self.session.dm_failed(dm_id, f"not sent: {refused}")
                 return
+            if pieces:                          # if the Stump moved: the same sealed bytes there
+                item = ("dm", nick, text, dm_id, ts, pieces)
             for i, (sealed, copy) in enumerate(pieces or []):
                 # The second line: our own copy, which the Stump keeps.
                 body_bytes = f"/msg {nick} {sealed}\n{copy}".encode("utf-8")
                 if i < len(pieces) - 1:         # (the last one goes the usual way, below)
                     why = self._send_piece(path, body_bytes, sealed, kept)
                     if why:
-                        self.session.dm_failed(dm_id, f"not sent whole: {why}" if i else f"not sent: {why}")
+                        self.session.dm_not_sent(dm_id, NOT_WHOLE if i else "not sent", why)
                         return
-        asked = time.time()
+        asked, unsure = time.time(), False
         try:
-            status, body = self._call("POST", path, body_bytes, content_type=ctype)
+            if sealed:
+                status, body, unsure = self._post_sealed(path, body_bytes, content_type=ctype)
+            else:
+                status, body = self._call("POST", path, body_bytes, content_type=ctype)
             if status == 200 and not greeting_line and b'"hello_required"' in body:
                 # The Stump wants the greeting first (a new session): greet, then send it again.
                 self.session.hello_needed()
@@ -391,24 +398,56 @@ class WifiPipe:
                 self.session.on_http_error("not sent: the Stump is busy (too many connections); tap to send again",
                                            sent=line, unsent=True)
             elif status < 0:
-                if not self._resend_elsewhere(item, line):
-                    self.session.on_http_error(f"not sent: {net_reason(body)}", sent=line, unsent=True)
+                self._no_answer(item, line, dm_id, body, unsure)
             else:
                 self.session.on_http_error(f"send failed (HTTP {status})", sent=line, unsent=True)
         except Exception as e:
-            if not self._resend_elsewhere(item, line):
-                self.session.on_http_error(f"not sent: {net_reason(str(e))}", sent=line, unsent=True)
+            self._no_answer(item, line, dm_id, str(e), unsure)
         self.wake.set()                 # see our line / its effects on the next poll, now
 
-    def _post_json(self, path, body, **how):
-        """A POST, asked again while the Stump is full. -> (its answer, None) or (None, why not)."""
-        for _ in range(BUSY_TRIES):
+    NO_ANSWER_AGAIN_S = (1, 3)
+
+    def _post_sealed(self, path, body, **how):
+        """A sealed text whose answer is lost may be at its reader already: posted again, the very
+        same bytes, so the page and the apps show it once. -> (status, body, may one of the tries
+        have arrived?)."""
+        status, raw = self._call("POST", path, body, **how)
+        unsure = status < 0 and isinstance(why_not(raw), Unsure)
+        for wait in self.NO_ANSWER_AGAIN_S if unsure else ():
+            time.sleep(wait)
+            if not self.running:
+                break
             status, raw = self._call("POST", path, body, **how)
+            if status >= 0:
+                break
+        return status, raw, unsure
+
+    def _no_answer(self, item, line, dm_id, body, unsure=False):
+        """Nothing answered. If the Stump isn't somewhere else now: say so, on the message itself
+        when it's a private one. "Not sent" only when that's certain (28 Dec)."""
+        if self._resend_elsewhere(item, line):
+            return
+        why = Unsure(net_reason(body)) if unsure else why_not(body)
+        if dm_id is not None:
+            self.session.dm_not_sent(dm_id, "not sent", why)
+        else:
+            self.session.on_http_error(f"not sent: {why}", sent=line, unsent=True)
+
+    def _post_json(self, path, body, sealed_text=False, **how):
+        """A POST, asked again while the Stump is full. -> (its answer, None) or (None, why not)."""
+        unsure = False
+        for _ in range(BUSY_TRIES):
+            if sealed_text:
+                status, raw, unsure = self._post_sealed(path, body, **how)
+            else:
+                status, raw = self._call("POST", path, body, **how)
             if status != BUSY:
                 break
             time.sleep(BUSY_RETRY_S)
+        if status < 0:
+            return None, Unsure(net_reason(raw)) if unsure else why_not(raw)
         if status != 200:
-            return None, net_reason(raw) if status < 0 else f"HTTP {status}"
+            return None, f"HTTP {status}"
         return json.loads(raw.decode("utf-8") or "{}"), None
 
     def _send_sealed_voice(self, item, line):
@@ -432,7 +471,8 @@ class WifiPipe:
                 if why:
                     if part == 0 and self._resend_elsewhere(item, line):
                         return True
-                    self.session.dm_failed(dm_id, f"not sent: {why}")
+                    # (not posted again by itself: the Stump takes one voice note every 5 s)
+                    self.session.dm_not_sent(dm_id, "not sent", why)
                     return True
                 replies = [str(r) for r in answer.get("replies") or []]
                 if not any(r.startswith("[DM] <") for r in replies):
@@ -451,7 +491,7 @@ class WifiPipe:
 
     def _send_piece(self, path, body, sealed, kept):
         """One piece of a long sealed message, before the last. -> None once the Stump took it, or why not."""
-        data, why = self._post_json(path, body)
+        data, why = self._post_json(path, body, sealed_text=True)
         if why:
             return why
         replies = [str(r) for r in data.get("replies") or []]
@@ -594,6 +634,21 @@ def net_reason(body):
     if "cleartext" in low:
         return "plain HTTP refused by the phone"
     return t[:140] or "no answer"
+
+
+class Unsure(str):
+    """Why a request failed, when it may have reached the Stump all the same: only its answer is
+    missing (a read that timed out, a connection cut)."""
+
+
+_NEVER_LEFT = re.compile(r"refused|hostunreach|netunreach|no route to host|unreachable|unable to resolve|"
+                         r"no address associated|name or service|cleartext|failed to connect|urlopen error timed out")
+
+
+def why_not(body):
+    """net_reason, as an Unsure unless the request certainly never arrived."""
+    t = bytes(body).decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else str(body or "")
+    return net_reason(body) if _NEVER_LEFT.search(t.lower()) else Unsure(net_reason(body))
 
 
 def _attr(obj, name):
@@ -1025,12 +1080,44 @@ class StumpSession:
             return None
         ts = time.time()
         dm_id = self.store.add_dm(self.key, nick, True, text, "pending", ts=ts)
+        self._dm_out(dm_id, nick, text, ts)
+        return dm_id
+
+    def _dm_out(self, dm_id, nick, text, ts):
+        """`ts`: when it was written. With the text and the two keys it makes the message's id, the
+        same over Wi-Fi and LoRa and when it's sent again: someone who has it already sees it once."""
         if self.pipe.kind == MESH:              # LoRa: straight to them, sealed, when we know who they are
             self._by_lora(dm_id, nick, lambda p: self.core.send_direct(
-                dm_id, p["addr"], p["pub"], text, page=self._where(p) == "page", lost=lambda: self._no_receipt(nick)),
+                dm_id, p["addr"], p["pub"], text, ts, page=self._where(p) == "page", lost=lambda: self._no_receipt(nick)),
                 lambda: self._dm_through(dm_id, nick, text, ts))
         else:
             self._dm_through(dm_id, nick, text, ts)
+
+    def resend(self, nick, dm_id):
+        """A message that didn't get through, again (a tap on it). One that may have arrived keeps
+        its place and its time, so its id (_dm_out). One that never left goes as a new one. Of a voice
+        note in pieces, only the rest: the other side puts it with what it has. -> its id, or None."""
+        nick = (nick or "").strip().lstrip("~")
+        with self.lock:                         # (two quick taps: once)
+            row = self.store.dm(dm_id)
+            if not row or not row["outgoing"] or row["state"] not in ("failed", "unconfirmed"):
+                return None
+            voice, reason = row["audio_mode"] is not None, row["reason"] or ""
+            mode, data = self.store.dm_audio(dm_id) if voice else (None, None)
+            if voice and not data:
+                return None
+            anew = row["state"] == "failed" and not reason.startswith(NOT_WHOLE)
+            if anew:
+                self.store.drop_dm(dm_id)
+            else:
+                self.store.update_dm(dm_id, node=self.key, state="pending", reason=None)
+        if anew:
+            return self.send_voice_dm(nick, mode, data) if voice else self.send_dm(nick, row["body"])
+        there = re.fullmatch(r"(\d+)/\d+", reason)
+        if voice:
+            self._voice_out(dm_id, nick, mode, data, row["ts"], int(there.group(1)) if there else 0)
+        else:
+            self._dm_out(dm_id, nick, row["body"], row["ts"])
         return dm_id
 
     def _dm_through(self, dm_id, nick, text, ts):
@@ -1336,11 +1423,22 @@ class StumpSession:
             return False
         self._held_dms.clear()
         self._poll_from_zero()
+        # Our name went with it, and a Stump that doesn't ask for the greeting won't say so: we'd be
+        # "firefly-xxxx" to everyone there (28 Dec, Team Stump).
+        self.greet(force=True)
         return True
 
     @_while_open
     def dm_failed(self, dm_id, why):
         self.store.update_dm(dm_id, state="failed", reason=why)
+
+    @_while_open
+    def dm_not_sent(self, dm_id, said, why):
+        """No answer that counts. `why` an Unsure: it may have arrived, so it isn't "not sent"."""
+        if isinstance(why, Unsure) and said != NOT_WHOLE:
+            self.store.update_dm(dm_id, state="unconfirmed", reason=None)
+        else:
+            self.store.update_dm(dm_id, state="failed", reason=f"{said}: {why}")
 
     def trust_key(self, nick, pub):
         """The person compared the code and takes this new key: the one they were shown, no other.
@@ -1462,12 +1560,16 @@ class StumpSession:
             raise ValueError("a voice DM is 0.6 to 15 s of Opus or Codec 2, at most 16 KB")
         ts = time.time()
         dm_id = self.store.add_dm(self.key, nick, True, voice_label(mode, data), "pending", ts=ts, audio=(mode, data))
+        self._voice_out(dm_id, nick, mode, data, ts)
+        return dm_id
+
+    def _voice_out(self, dm_id, nick, mode, data, ts, start=0):
+        """`start`: the first piece to send, when it goes in pieces and the others are there."""
         if self.pipe.kind == MESH:
-            self._by_lora(dm_id, nick, lambda p: self._voice_direct(dm_id, nick, p, mode, data, ts),
+            self._by_lora(dm_id, nick, lambda p: self._voice_direct(dm_id, nick, p, mode, data, ts, start),
                           lambda: self._voice_through(dm_id, nick, mode, data, ts))
         else:
             self._voice_through(dm_id, nick, mode, data, ts)
-        return dm_id
 
     def _voice_through(self, dm_id, nick, mode, data, ts):
         # The node refuses a voice note with a sentence, not a token: remember when we
@@ -1487,22 +1589,6 @@ class StumpSession:
                                         _note_number(data, ts), start, lost=lambda: self._no_receipt(nick))
         except ValueError:
             self.dm_failed(dm_id, "not sent: too long for LoRa; record a shorter one")
-
-    def resend_voice(self, nick, dm_id):
-        """A voice note that didn't get through, again. When some of its pieces have arrived, only the
-        rest: the other side puts them with those it has. -> its id."""
-        nick, row = (nick or "").strip().lstrip("~"), self.store.dm(dm_id)
-        mode, data = self.store.dm_audio(dm_id)
-        if not row or not data or row["state"] not in ("failed", "unconfirmed"):
-            return None
-        there, person = re.fullmatch(r"(\d+)/\d+", row["reason"] or ""), self.direct_person(nick)
-        if row["state"] == "unconfirmed" and there and person and not self._new_key(nick) and self._where(person) != "app":
-            self.store.update_dm(dm_id, state="sending")
-            self._voice_direct(dm_id, nick, person, mode, data, row["ts"], start=int(there.group(1)))
-            return dm_id
-        if row["state"] == "failed":
-            self.store.drop_dm(dm_id)
-        return self.send_voice_dm(nick, mode, data)
 
     def start_auth(self, quiet=False):
         if self.pipe.kind == MESH and not self.core.can_reach(self.pipe.address):
@@ -1815,9 +1901,14 @@ class StumpSession:
 
     def _handle_batch(self, content, audio, verified=True):
         lines = stump.parse_message(content)
-        if len(lines) == 1 and lines[0]["kind"] == "key_of" and self.batch_room is None:
-            if verified:                    # who someone is: only as a whole message, signed by the Stump
-                self._key_answer(lines[0])
+        if lines and lines[-1]["kind"] == "key_of" and self.batch_room is None \
+                and all(p["kind"] == "moved" for p in lines[:-1]):
+            # Who someone is: only from the Stump itself (signed), and alone in its message. Up to
+            # beta.161 it comes behind "→ #room" when our question put us back in a room.
+            for p in lines[:-1]:
+                self._handle(p)
+            if verified:
+                self._key_answer(lines[-1])
             return
         rooms = [p for p in lines if p["kind"] == "people"]
         if self.batch_room is None and audio is None and not rooms and self._board_answer(content):
@@ -1901,7 +1992,9 @@ class StumpSession:
             # One phone on Wi-Fi and LoRa is one person on the Stump only once it proves its
             # identity over Wi-Fi: so /auth as soon as we're connected, not only when asked.
             self.auto_auth_tried = True
-            if (self.store.stump_node(self.key) or {}).get("auth") != "waiting":
+            if data.get("boot"):
+                self.greet()                    # it has /hello (beta.155 and later), asked for or not: our name too
+            elif (self.store.stump_node(self.key) or {}).get("auth") != "waiting":
                 self.start_auth(quiet=True)
         for m in data.get("messages") or []:
             if m.get("bot") and m.get("nick"):

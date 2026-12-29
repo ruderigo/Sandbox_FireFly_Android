@@ -99,7 +99,7 @@ del rrc.voice_how["bob"]
 person("toofast")
 i = api.stump_send_voice(key, "toofast", 4, C2)
 check("too fast: says so", wait(lambda: dm(i)["state"] == "failed") and "too fast" in dm(i)["reason"], dm(i))
-j = api.stump_resend_voice(key, "bob", i)
+j = api.stump_resend(key, "bob", i)
 check("sent again by hand: it goes", j > 0 and wait(lambda: dm(j) and dm(j)["state"] == "sent"), j)
 
 rrc.voice_got.clear(); person("carl"); wait(lambda: c.session(key).ensure_peer_key("carl")["state"] == "locked")
@@ -208,11 +208,11 @@ out.clear(); answer[0] = lambda k: k <= 4
 i = api.stump_send_voice(mesh, "bob", 4, C2 * 3)
 check("the receipts stop: it stops, and says how far it got", wait(lambda: dm(i)["state"] == "unconfirmed") and dm(i)["reason"] == "4/9" and len(to(bob_addr)) == 5, (dm(i), len(to(bob_addr))))
 answer[0] = lambda k: True
-check("again: the rest", api.stump_resend_voice(mesh, "bob", i) == i and wait(lambda: dm(i)["state"] == "delivered"), dm(i))
+check("again: the rest", api.stump_resend(mesh, "bob", i) == i and wait(lambda: dm(i)["state"] == "delivered"), dm(i))
 pieces = [e2e.sound_of(m.fields)["piece"] for m in to(bob_addr)]
 check("...of the same note, from where it stopped", [x["i"] for x in pieces] == [0, 1, 2, 3, 4, 4, 5, 6, 7, 8] and len({x["note"] for x in pieces}) == 1,
       [x["i"] for x in pieces])
-check("...a note that arrived isn't sent again", api.stump_resend_voice(mesh, "bob", i) == -1)
+check("...a note that arrived isn't sent again", api.stump_resend(mesh, "bob", i) == -1)
 
 out.clear(); c.store.set_key_kind(key, "eve", "app")
 check("to an app over LoRa: the codec chosen", api.voice_mode_for_stump(mesh, "eve") == 16)
