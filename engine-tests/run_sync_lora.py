@@ -113,7 +113,7 @@ quiet(); s.SYNC_AGAIN_S = 0.3; enter(); s.on_mesh_content("[SYNC] ?")
 check("\"later\": it stays locked, and asks again by itself", view()["who"]["state"] == "asking" and wait(lambda: len(sent) == 2), sent)
 s.on_mesh_content("[SYNC] #main codec2 p=777777 r=555555 b=666666")
 s.SYNC_REST_S = 15
-quiet(); announced.clear(); c.last_announce = time.time() - 600; enter(); older("sync", 25); s.pipe.sent_at -= 25
+quiet(); announced.clear(); c.last_announce = time.time() - 600; enter(); older("sync", 25); s.sync_sent_at -= 25
 check("20 s with nothing: slow, still locked", view()["who"]["state"] == "slow" and view()["sync"]["state"] == "slow", view()["who"])
 check("...our announce, once: it may have lost our route", wait(lambda: announced == [1]) and not wait(lambda: len(announced) > 1, 0.4), announced)
 older("sync", 70)
@@ -210,6 +210,16 @@ check("...a message to them doesn't: it's asked at once", wait(lambda: sent[-1][
 check("...once", [x[1] for x in sent].count("/key nil") == 1, sent)
 s.on_mesh_content("[KEY] nil -")
 check("...then the message goes, before anything else asked", wait(lambda: sent[-1][1].startswith("/msg nil salut")), sent)
+
+# ================================================================ asking who someone is isn't visiting
+from firefly.stump_session import MeshPipe
+class Sends:
+    def send(self, *a, **k): return 1
+    def here(self, h): pass
+pipe = MeshPipe(Sends(), "c3" * 16)
+pipe.send("/key bob")
+check("/key doesn't count as being there: opening that Stump still says \"I'm here\"", pipe.sent_at == 0.0, pipe.sent_at)
+pipe.send("/people"); check("...anything else does", time.time() - pipe.sent_at < 1)
 
 # ================================================================ over Wi-Fi: a short loading screen
 W = "wifi:http://127.0.0.1:9"; w = c.session(W); w.pipe.stop(); opening = lambda: json.loads(api.stump_opening(W))

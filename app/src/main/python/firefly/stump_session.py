@@ -93,7 +93,7 @@ class MeshPipe:
 
     def __init__(self, core, node_hex):
         self.core, self.node_hex = core, node_hex
-        self.sent_at = 0.0                  # our last message to this Stump (it keeps us present 5 min)
+        self.sent_at = 0.0                  # our last message that puts us in a room there (for 5 min)
 
     @property
     def address(self): return self.node_hex
@@ -103,7 +103,8 @@ class MeshPipe:
 
     def send(self, line, control=False):
         """Returns the LXMF message id, so room lines and DMs can show delivery to the node."""
-        self.sent_at = time.time()
+        if not line.startswith("/key "):    # asking who someone is isn't visiting (Rodrigo, 29 Dec)
+            self.sent_at = time.time()
         if control:
             # /auth must stay one packet: empty title, no fields, opportunistic, never propagated.
             if stump_size(line) > stump.SINGLE_PACKET_LIMIT:
@@ -1015,13 +1016,13 @@ class StumpSession:
     def _sync_tick(self):
         """While it waits. Half of it came: ask for the rest, by the hashes of what we have. Nothing at
         all: the Stump may not have our key or our route any more, so we announce, once."""
-        now, sent = time.time(), getattr(self.pipe, "sent_at", 0)
+        now = time.time()
         if self.sync_half:
             if now > self.sync_half and self.sync_tries < self.SYNC_TRIES:
                 self.sync_half, self.sync_tries = now + self.SYNC_REST_S, self.sync_tries + 1
                 self.core.desk.again(self.key, "sync")
                 self._send_sync()
-        elif not self.sync_announced and now - sent > self.core.desk.SLOW_S:
+        elif not self.sync_announced and now - self.sync_sent_at > self.core.desk.SLOW_S:
             self.sync_announced = True
             if now - getattr(self.core, "last_announce", 0) > self.ANNOUNCE_GAP_S:
                 self.core.announce()

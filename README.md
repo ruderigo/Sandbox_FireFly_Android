@@ -15,11 +15,30 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.13-beta.162** (sandbox, for Stump 1.0.0.b.162; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.14-beta.163** (sandbox, for Stump 1.0.0.b.163; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.14-beta.163: opening a Stump over LoRa, and seeing what it's doing
+
+- **One question on opening a Stump over LoRa** (`/sync`, Stump 1.0.0-beta.163):
+  people, rooms, the billboard's count and newest notice, and whether voice notes
+  go over LoRa. Only what changed comes back. The chat is there at once; one line
+  says what's still coming: "Syncing: people ✓, rooms…". Older Stumps: as before.
+- **One question at a time on the radio,** and what you write goes first. "Who's
+  here", the rooms, the billboard and a conversation's key say how it goes: "Queued…",
+  "Asking the Stump…", "Still trying, the radio is slow" (20 s), "No answer" (90 s).
+  The button is locked meanwhile: a second press sends nothing.
+- **The last list stays,** with its time, while a new one is asked for and after the
+  app restarts. An answer that comes late is still taken.
+- **The billboard icon fills** when something was posted since your last look (LoRa).
+- **Fewer announces** when a Stump is opened.
+- **On Wi-Fi,** a short loading screen while a Stump that just started meets the
+  others, 30 s at most. You can go in at once.
+- **Ready for the next Stump:** it will say by itself who someone is, just before
+  their first message, which then never shows in Chats.
 
 ### 0.8.13-beta.162: a private message from someone at a Stump is at the Stump, not in Chats
 
