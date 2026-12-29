@@ -44,6 +44,7 @@ BUSY = 503                          # Stump 1.0.0-beta.24: full right now, "Retr
 BUSY_RETRY_S = 2
 DIRECT_FROM_BETA = 156      # a Stump that carries messages to and from its people's own addresses
 KEY_FROM_BETA = 159         # ...and says over LoRa who someone is (/key bob)
+TELLS_FROM_BETA = 164       # ...and says it by itself just before someone's first message
 SYNC_FROM_BETA = 163        # ...and answers one question for people, rooms and billboard (/sync)
 NOT_WHOLE = "not sent whole"
 NO_VOICE = "this Stump takes no voice notes over LoRa (its admin's setting)"
@@ -1352,6 +1353,7 @@ class StumpSession:
             else:
                 self.dm_failed(dm_id, "not sent: the Stump didn't say who they are; tap to send again")
         a = None
+        self._use_told(nick)
         if not self._new_key(nick) and not self.direct_person(nick) and self._can_ask_key(nick):
             a = self.ask_key(nick, sending=True)
             with self.lock:
@@ -1461,8 +1463,11 @@ class StumpSession:
         self._key_settled(a, state)
 
     def _key_answer(self, p):
-        """The Stump's "[KEY] …" line, whole and signed by it. One we didn't ask for says nothing."""
+        """The Stump's "[KEY] …" line, whole and signed by it: our answer, or said by itself before
+        someone's first message (Newcomers.told)."""
         a = self.key_asked.get(p["nick"].lower())
+        if p["addr"] and p["addr"] != self.core.address and not (a and a["state"] == "asking"):
+            self.core.newcomers.told(self, p["nick"], p["addr"], p["where"])
         if a is None:
             return
         if a["state"] == "asking":
@@ -1486,6 +1491,35 @@ class StumpSession:
             return "changed"
         self._open_waiting(a["nick"])
         return "known"
+
+    def take_told(self, nick, pub, addr, where):
+        """The Stump said, unasked, that `nick` has this key: as the answer to a question. A known name
+        with another key waits for the person. Someone we know under another name here has a new one:
+        their conversation follows. -> "stump" or "changed"."""
+        if e2e.addr_for(pub) != addr:
+            return None
+        before = self.store.person_at(addr)
+        state = self._learn_key(nick, pub, addr, where)
+        if state == "changed":
+            with self.lock:
+                a = self.key_asked.setdefault(nick.lower(), {"nick": nick, "state": "changed", "said": None, "after": [],
+                                                             "came": threading.Event(), "went": threading.Event(),
+                                                             "settled": threading.Event()})
+                a.update(new=pub, at=time.time())
+                if a["state"] != "asking":
+                    a["state"] = "changed"
+            return state
+        if before and before["at"] and before["nick"].lower() != nick.lower() and before["node"] in self.core.same_stump(self.key):
+            self._fold_renamed({before["nick"]: nick})
+        self._open_waiting(nick)
+        return "stump"
+
+    def _use_told(self, nick):
+        """Before asking who someone is: has the Stump said it already?"""
+        if self._held_key(nick) is None:
+            addr = self.core.newcomers.told_of(self, nick)
+            if addr:
+                self.core.newcomers.use_told(addr)
 
     def _key_settled(self, a, state):
         with self.lock:
@@ -1530,6 +1564,7 @@ class StumpSession:
     def lora_status(self, nick):
         """A private conversation's encryption, when it goes over LoRa: for the icon by its menu."""
         nick = (nick or "").lstrip("~")
+        self._use_told(nick)
         new = self._new_key(nick)
         if new:
             return {"state": "changed", "via": "lora", "mine": True, "code": self._safety_code(new), "new_pub": new}

@@ -12,29 +12,24 @@ an announce is whatever its owner says.
 
 Who is asked about: an address announced as a browser's; or anyone whose name a Stump lists.
 
-Nobody has to be asked when their announce carries their Stump's label (proposed to Team Stump on
-29 Dec, claude/memo-label-stump-people.md): [name, None, [], [<Stump's address>, <time>, <signature>]],
-the Stump's own word, signed, that this address is `name` there.
+Nobody has to be asked when the Stump says it by itself, just before someone's first message (from
+1.0.0-beta.164, claude/reply-label-stump-people.md): the same answer, unasked. Their message then never
+shows in Chats. It can be late or lost, so without it we wait a few seconds, then ask.
 """
 import threading
 import time
 
 import RNS
 import LXMF
-import RNS.vendor.umsgpack as msgpack
 from LXMF.LXMessage import LXMessage
 
 from . import e2e, stump
-from .stump_session import KEY_FROM_BETA, WIFI
-
-
-def label_text(name, address, at):
-    """What a Stump signs about someone in a browser there."""
-    return f"stump-person:{name}:{address}:{at}".encode()
+from .stump_session import KEY_FROM_BETA, TELLS_FROM_BETA, WIFI
 
 
 class Newcomers:
-    LABEL_S = 24 * 3600         # a label older than this (a name can go to someone else): ask
+    TOLD_S = 5                  # after a message: the Stump may be saying who it is by itself
+    TOLD_KEEP_S = 3600          # ...and it holds for the message that comes this much later
     ANNOUNCE_S = 45             # their announce, when the message came before it
     ANSWER_S = 120              # one Stump's answer
     NOTICE_S = 30               # a notification doesn't wait longer than this for it
@@ -45,6 +40,7 @@ class Newcomers:
     def __init__(self, core):
         self.core, self.lock = core, threading.RLock()
         self.asked = stump.Recent()         # address -> {state, at, node, nick, notices, unchecked}
+        self.tellings = stump.Recent(200)   # address -> {key, nick, where, at, used}: said unasked by a Stump
         self._tokens, self._refill = float(self.BURST), time.time()
 
     # ---------------------------------------------------------------- from the engine and the screen
@@ -56,7 +52,8 @@ class Newcomers:
             if a is None or a["state"] != "asking":
                 if not (lxm or self._worth_asking(peer)) or not self._due(a):
                     return False
-                a = self._start(peer)
+                tells = any((stump.release_beta(n.get("release")) or 0) >= TELLS_FROM_BETA for n in self.core.store.stump_nodes())
+                a = self._start(peer, self.TOLD_S if tells else 0)
             if notice:
                 a["notices"].append(notice)
             if lxm is not None:
@@ -65,7 +62,7 @@ class Newcomers:
 
     def opened(self, peer):
         """Their chat was opened by hand: before anything is written there."""
-        self.labelled(peer)
+        self.use_told(peer)
         self.core.file_known_people(peer)
         with self.lock:
             a = self.asked.get(peer)
@@ -89,43 +86,48 @@ class Newcomers:
         with self.lock:
             self.asked.pop(peer, None)
 
-    # ---------------------------------------------------------------- the Stump's label in their announce
-    def labelled(self, peer):
-        """Someone we don't know yet: does their announce say, signed by a Stump we know, who they are
-        there? Then they are, with nothing to ask. -> True if we know them now. Another key than the
-        one we trust for that name isn't taken from a label: the Stump is asked, as without one."""
-        try:
-            if self.core.store.stump_address(peer) or not self.core._takes_one_packet(peer):
-                return False
-            name, at, node = self._label(peer)
-            if not node:
-                return False
-            ident = RNS.Identity.recall(bytes.fromhex(peer))
-            return self.core.session(node)._learn_key(name, ident.get_public_key().hex(), peer, "page") != "changed"
-        except Exception as e:
-            RNS.log(f"the label of {peer[:8]} couldn't be read: {e}", RNS.LOG_DEBUG)
-            return False
+    # ---------------------------------------------------------------- said by the Stump, unasked
+    def told(self, sess, nick, addr, where):
+        """"[KEY] alice <address> page", signed by the Stump, and we hadn't asked: from 1.0.0-beta.164 it
+        comes just before someone's first message to us. Kept to file what they write; it opens no
+        conversation, and asks nothing of the radio."""
+        with self.lock:
+            self.tellings[addr] = {"key": sess.key, "nick": nick, "where": where, "at": time.time()}
+            waiting = addr in self.asked
+        if waiting or self.core.store.stump_address(addr) or self.core.store.last_message_at(addr):
+            # Their message came first, or we know them (under another name, maybe). In its own
+            # thread: the Stump's session is busy with this line.
+            threading.Thread(target=self._told_late, args=(addr,), daemon=True, name="who-wrote").start()
 
-    def _label(self, peer):
-        """-> (name, when it was signed, the Stump's entry), or three Nones: none, a wrong one, too old,
-        or a Stump whose key we don't have."""
-        none = (None, None, None)
-        d = msgpack.unpackb(RNS.Identity.recall_app_data(bytes.fromhex(peer)))
-        if len(d) < 4 or not isinstance(d[3], list) or len(d[3]) < 3:
-            return none
-        at_stump, when, sig = d[3][:3]
-        if not (isinstance(d[0], bytes) and isinstance(at_stump, bytes) and isinstance(sig, bytes) and isinstance(when, int)):
-            return none
-        name, mesh = d[0].decode("utf-8"), "mesh:" + at_stump.hex()
-        if abs(time.time() - when) > self.LABEL_S or not name or " " in name \
-                or mesh not in {n["key"] for n in self.core.store.stump_nodes()}:
-            return none
-        stump_id = RNS.Identity.recall(at_stump)
-        if stump_id is None or not stump_id.validate(sig, label_text(name, peer, when)):
-            return none
-        wifi = next((k for k in self.core.same_stump(mesh) if k.startswith(WIFI + ":")
-                     and (self.core.store.stump_node(k) or {}).get("online")), None)
-        return name, when, wifi or mesh
+    def _told_late(self, addr):
+        try:
+            if self.use_told(addr) == "stump":
+                t = self.tellings[addr]
+                self.core.to_stump(addr, t["key"], t["nick"])
+                self.core.store.version += 1
+        except Exception as e:
+            RNS.log(f"filing what {addr[:8]} wrote failed: {e}", RNS.LOG_WARNING)
+
+    def use_told(self, peer):
+        """What a Stump said lately of this address: taken, if it fits their key. -> "stump", "changed"
+        (we trust another key for that name: the person has to take this one), or None."""
+        t = self.tellings.get(peer)
+        if not t or time.time() - t["at"] > self.TOLD_KEEP_S:
+            return None
+        if t.get("used"):
+            return t["used"]
+        ident = RNS.Identity.recall(bytes.fromhex(peer))        # (from their announce, which came just before)
+        if ident is None:
+            return None
+        t["used"] = self.core.session(t["key"]).take_told(t["nick"], ident.get_public_key().hex(), peer, t["where"])
+        return t["used"]
+
+    def told_of(self, sess, nick):
+        """The address a Stump gave us lately for this name there, unasked."""
+        keys = self.core.same_stump(sess.key)
+        with self.lock:
+            return next((addr for addr, t in reversed(list(self.tellings.items()))
+                         if t["key"] in keys and t["nick"].lower() == nick.lower()), None)
 
     # ---------------------------------------------------------------- whether, and where to ask
     def _due(self, a):
@@ -201,9 +203,10 @@ class Newcomers:
             return True
 
     # ---------------------------------------------------------------- asking
-    def _start(self, peer):
+    def _start(self, peer, patience=0):
+        """`patience`: how long the Stump may take to say it by itself, before we ask."""
         a = self.asked[peer] = {"state": "asking", "at": time.time(), "node": None, "nick": None, "notices": [],
-                                "unchecked": []}
+                                "unchecked": [], "patience": patience}
         threading.Thread(target=self._run, args=(peer, a), daemon=True, name="who-wrote").start()
         t = threading.Timer(self.NOTICE_S, self._tell, args=(a,))
         t.daemon = True
@@ -215,11 +218,9 @@ class Newcomers:
         try:
             if self.core._recall(bytes.fromhex(peer), wait=self.ANNOUNCE_S) is not None:
                 forged = not self._check(a)
-                if not forged and self.labelled(peer):
-                    p = self.core.store.person_at(peer)
-                    state, a["node"], a["nick"] = "stump", p["node"], self.core.nick_of(p, peer)
-                else:
-                    state = "no" if forged or not self._worth_asking(peer) else self._ask(peer, a)
+                state = "no" if forged else self._said_already(peer, a)
+                if not state:
+                    state = self._ask(peer, a) if self._worth_asking(peer) else "no"
                 if state == "stump":
                     self.core.to_stump(peer, a["node"], a["nick"])
         except Exception as e:
@@ -233,6 +234,20 @@ class Newcomers:
             RNS.log(f"filing what {peer[:8]} wrote failed: {e}", RNS.LOG_WARNING)
         self._tell(a)
         self.core.store.version += 1            # (kept in memory only: the screen is told here)
+
+    def _said_already(self, peer, a):
+        """The Stump's own word on it, unasked: waited for a moment."""
+        until = a["at"] + a["patience"]
+        while True:
+            state = self.use_told(peer)
+            if state or time.time() >= until:
+                break
+            time.sleep(0.1)
+        if state:
+            t = self.tellings[peer]
+            with self.lock:
+                a["node"], a["nick"] = t["key"], t["nick"]
+        return state
 
     def _check(self, a):
         """Messages that came before their writer's key: checked now. -> False when none of them is

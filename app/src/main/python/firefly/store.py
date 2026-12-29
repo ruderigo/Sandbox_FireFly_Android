@@ -409,9 +409,11 @@ class Store:
         nick = (nick or "").lower()
         row = self.stump_key(node, nick)
         if row is None:
-            self._write("INSERT INTO stump_keys(node, nick, pub, addr, first_ts) VALUES (?,?,?,?,?)",
+            self._write("INSERT OR IGNORE INTO stump_keys(node, nick, pub, addr, first_ts) VALUES (?,?,?,?,?)",
                         (node, nick, pub, addr, time.time()))
-            return "new", pub
+            row = self.stump_key(node, nick)    # (two at once: the first one's stays)
+            if row["pub"] == pub:
+                return "new", pub
         if row["pub"] == pub:
             return "same", pub
         return "changed", row["pub"]

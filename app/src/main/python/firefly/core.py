@@ -1244,7 +1244,7 @@ class Core:
         """A message from the own address of someone we know at a Stump goes in that conversation,
         unless we last wrote with them in Chats. (Someone in a browser is only at the Stump.)
         -> True if it's filed (or a repeat)."""
-        self.newcomers.labelled(peer)
+        self.newcomers.use_told(peer)
         p = self.store.person_at(peer)
         if p is None or not self.in_browser(peer, p) and self.store.last_message_at(peer) > p["at"]:
             return False
@@ -1262,7 +1262,7 @@ class Core:
         """A numbered piece of a voice note (a browser's, over LoRa): in the Stump conversation with
         them, or in Chats, by the same rule as a text (_file_direct)."""
         if verified:
-            self.newcomers.labelled(peer)
+            self.newcomers.use_told(peer)
         p = self.store.person_at(peer) if verified else None
         if p is not None and self.stump_blocks(p["node"], p["nick"]):
             return
@@ -1356,10 +1356,10 @@ class Core:
 
     def _takes_one_packet(self, peer_hex):
         """An address announced as [name, None, []], as a Stump does for someone in a browser: no
-        links there, so a long text goes in pieces. (More may follow: its Stump's label.)"""
+        links there, so a long text goes in pieces. (Our own announce has a fourth item, our tag.)"""
         try:
             d = msgpack.unpackb(RNS.Identity.recall_app_data(bytes.fromhex(peer_hex)))
-            return isinstance(d, list) and len(d) >= 3 and d[1] is None and d[2] == []
+            return isinstance(d, list) and len(d) == 3 and d[1] is None and d[2] == []
         except Exception:
             return False
 
