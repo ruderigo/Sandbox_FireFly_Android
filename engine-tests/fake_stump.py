@@ -82,7 +82,7 @@ class FakeRRC:
         self.hold_next = False          # the next sealed DM waits for its reader
         self.lora_people = set()        # nicks (lower) reached over LoRa: "via"/"max" in /rrc/key
         self.sealed_voice = False       # carries sealed voice notes (Stump 1.0.0-beta.158)
-        self.voice_lora = None          # voice notes over LoRa: off | codec2 | opus; None: doesn't say (up to beta.161)
+        self.voice_lora = None          # voice notes over LoRa: off | codec2 | opus; None: doesn't say (up to beta.162)
         self.voice_how = {}             # nick (lower) -> what ?for= answers, instead of the usual
         self.voice_got = []             # (kind "1" | "p" | "me", to, ms, part, body) as they came
         self.fail_next_registers = 0    # >0: reject that many register POSTs (a transient first miss)

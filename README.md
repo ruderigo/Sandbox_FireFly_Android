@@ -15,13 +15,13 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.12-beta.161** (sandbox, for Stump 1.0.0.b.161; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.12-beta.162** (sandbox, for Stump 1.0.0.b.162; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
 
-### 0.8.12-beta.161: each Stump says whether it takes voice notes over LoRa
+### 0.8.12-beta.162: each Stump says whether it takes voice notes over LoRa
 
 - **Voice notes over LoRa are each Stump's choice** (its admin's setting, off by
   default since Stump 1.0.0-beta.161). Where they're off, the conversation says so
@@ -29,7 +29,7 @@ alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox
 - **Over Wi-Fi,** FireFly asks for the person you're writing to: someone on the
   Wi-Fi can still get a voice note there.
 - **Over LoRa,** a Stump has to say it in its beacon (`"vl"`), which none does up to
-  1.0.0-beta.161. Until it does, FireFly sends them as before.
+  1.0.0-beta.162. Until it does, FireFly sends them as before.
 
 ### 0.8.11-beta.161: private messages arrive once, in order, when things get lost
 
