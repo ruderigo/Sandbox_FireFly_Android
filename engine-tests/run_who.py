@@ -58,4 +58,4 @@ sent.clear(); s.command("/names"); s.on_mesh_content("#lora-mesh: FireFlyAndroid
 check("/names typed by hand still shows in the room", any("FireFlyAndroid" in x for x in lines()) and "/rooms" not in sent, (lines(), sent))
 
 print("ALL WHO TESTS PASSED" if fails == 0 else f"{fails} WHO TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

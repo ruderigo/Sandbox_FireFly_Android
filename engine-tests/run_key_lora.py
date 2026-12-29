@@ -166,4 +166,4 @@ release(160); asked.clear()
 check("the Stump itself isn't asked about", status("LaBuche")["state"] == "lora" and not asked, (status("LaBuche"), asked))
 
 print("ALL KEY-LORA TESTS PASSED" if fails == 0 else f"{fails} KEY-LORA TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

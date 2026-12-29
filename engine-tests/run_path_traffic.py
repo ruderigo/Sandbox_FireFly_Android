@@ -66,4 +66,4 @@ check("the Local network's peers: N reachable (rnstatus's Peers)", rows["Local n
 check("Mode only when not Full", "mode" not in rows["Local network"] and rows["RNode"].get("mode") == "Access Point", rows)
 check("...and no Peers on what isn't an AutoInterface", "peers" not in rows["RNode"], rows)
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

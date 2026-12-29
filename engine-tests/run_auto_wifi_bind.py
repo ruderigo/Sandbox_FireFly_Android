@@ -53,4 +53,4 @@ check("a bridge that throws doesn't break the link", isinstance(s3, socket.socke
 s3.close()
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

@@ -125,4 +125,4 @@ check("...and nothing goes to that address", wait(lambda: any("hi carol" in t fo
 check("cut: accents and long words stay whole", "".join(e2e.cut("é" * 400)) == "é" * 400 and e2e.cut("") == [])
 
 print("ALL E2E-LORA TESTS PASSED" if fails == 0 else f"{fails} E2E-LORA TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

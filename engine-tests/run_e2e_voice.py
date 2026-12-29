@@ -260,4 +260,4 @@ check("a deleted conversation keeps no sound of its unfinished notes",
       c.store._read("SELECT COUNT(*) AS n FROM voice_pieces WHERE bits IS NOT NULL AND peer=?", (eve_addr,))[0]["n"] == 0)
 
 print("ALL E2E-VOICE TESTS PASSED" if fails == 0 else f"{fails} E2E-VOICE TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

@@ -188,4 +188,4 @@ check("...and no more once it answered", asked.count(beacon) == 1 and h not in c
 T.request_path = before
 
 print("ALL DELIVERY TESTS PASSED" if fails == 0 else f"{fails} DELIVERY TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

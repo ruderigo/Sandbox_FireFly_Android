@@ -114,4 +114,4 @@ if got_proof != V["proof"]:
         print(f"    proof[{k}] = {'<== matches' if v == V['proof'] else v[:32]+'...'}")
 
 print(("ALL E2E TESTS PASSED" if fails == 0 else f"{fails} E2E TEST(S) FAILED"))
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

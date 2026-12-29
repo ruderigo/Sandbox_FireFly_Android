@@ -116,4 +116,4 @@ json.loads(api.stump_dm_e2e(key, "dave"))
 check("...and it opens once we have their key", [dict(r) for r in thread("dave")] == [{"body": "coucou", "state": "received"}], thread("dave"))
 
 print(("ALL E2E-RECV TESTS PASSED" if fails == 0 else f"{fails} E2E-RECV TEST(S) FAILED"))
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

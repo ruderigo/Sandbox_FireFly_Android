@@ -69,4 +69,4 @@ for name, f in {"no fields": None, "a piece past the last": {0xFB: "vn", 0xFC: [
 check("something else in the custom fields: an ordinary note", e2e.sound_of({7: [4, b"abcdef"], 0xFB: "other", 0xFC: [1, 0, 2, 4]}) == {"voice": (4, b"abcdef")})
 
 print("ALL VOICE-FORMAT TESTS PASSED" if fails == 0 else f"{fails} VOICE-FORMAT TEST(S) FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

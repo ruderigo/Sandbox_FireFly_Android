@@ -65,4 +65,4 @@ check("over Wi-Fi, /join works", json.loads(api.stump_view(key))["room"] == "mai
 
 api.stop()
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

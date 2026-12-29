@@ -119,4 +119,4 @@ check("other networks aren't listed", [discovery.looks_like_stump(n) for n in
       ["Starbucks", "Bell-5G", "Buchanan's", "Stamp Shop", "TP-Link_8812"]] == ["no"] * 5)
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

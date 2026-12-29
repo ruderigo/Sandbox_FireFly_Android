@@ -287,4 +287,4 @@ check("unreachable node reads as unreachable",
       stump_web.board(http, "http://127.0.0.1:1")["state"] == "unreachable")
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

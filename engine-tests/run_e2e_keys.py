@@ -91,4 +91,4 @@ rrc.key_registered.pop(K, None)                 # as after a restart; the poll n
 check("re-registers after the Stump forgets our key", wait(lambda: K in rrc.key_registered), "e2e:false -> register")
 
 print(("ALL E2E-KEY TESTS PASSED" if fails == 0 else f"{fails} E2E-KEY TEST(S) FAILED"))
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)

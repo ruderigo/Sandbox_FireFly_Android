@@ -105,4 +105,4 @@ s = Settings(old)
 check("an existing install keeps its frequency", s["radio"]["frequency"] == 915_000_000 and s["radio_region"]["source"] == "kept", s["radio_region"])
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
-sys.exit(1 if fails else 0)
+sys.stdout.flush(); os._exit(1 if fails else 0)       # (not through the shutdown of LXMF, which can hang)
