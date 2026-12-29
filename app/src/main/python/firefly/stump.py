@@ -466,6 +466,12 @@ _DM = re.compile(r"^\[DM\] <([^>]+)>: (.*)$", re.S)
 _PEOPLE = re.compile(r"^\[PEOPLE\] #(\S+): ?(.*)$")
 _PEOPLE_MORE = re.compile(r"^\[PEOPLE\] \+(\d{1,5})$")                             # how many aren't listed
 _KEY = re.compile(r"^\[KEY\] (\S+) (?:([0-9a-f]{32}) (page|app)|([?-]))$")       # /key bob (1.0.0-beta.159)
+# The answer to /sync (1.0.0-beta.163): "[SYNC] #main off p=1a2b3c r=4d5e6f b=-", then [PEOPLE] lines;
+# "[ROOMS 4d5e6f] #main 3, #vip[hybrid] 1, +2"; "[BOARD 0a1b2c] 12 #123456 Title of the newest".
+_SYNC = re.compile(r"^\[SYNC\] #(\S+) (\S+) p=([0-9a-f]{6}|-) r=([0-9a-f]{6}|-) b=([0-9a-f]{6}|-)(?: .*)?$")
+_SYNC_ROOMS = re.compile(r"^\[ROOMS ([0-9a-f]{6})\] ?(.*)$")
+_SYNC_ROOM = re.compile(r"^#([^\s\[]+)(?:\[([^\]]+)\])? (\d+)$")
+_SYNC_BOARD = re.compile(r"^\[BOARD ([0-9a-f]{6})\] (\d+)(?: #(\w+) ?(.*))?$")
 _ROOM_MSG = re.compile(r"^<([^>]+)> (.*)$", re.S)
 # "#main ·3 topic", "#vip ·1 [minted] topic"; a Stump on a computer with its own Heltec may
 # mark #lora-mesh "[LoRa]" (only LoRa people and whom its owner invites). Any [word] is a tier.
@@ -513,6 +519,10 @@ def parse_line(line):
     m = _KEY.match(line)
     if m:                       # who someone is: their address and where it is, "?" (ask again) or "-" (no key)
         return {"kind": "key_of", "nick": m.group(1), "addr": m.group(2), "where": m.group(3) or m.group(4), "text": line}
+    if line.startswith(("[SYNC] ", "[ROOMS ", "[BOARD ")):
+        p = _parse_sync(line)
+        if p:
+            return p
     m = _DM.match(line)
     if m:
         return {"kind": "dm", "author": m.group(1), "text": m.group(2)}
@@ -562,6 +572,25 @@ def parse_line(line):
     if m:
         return {"kind": "msg", "nick": m.group(1), "text": m.group(2)}
     return {"kind": "text", "text": line}
+
+
+def _parse_sync(line):
+    if line == "[SYNC] ?":                              # asked too often: later
+        return {"kind": "sync_later"}
+    m = _SYNC.match(line)
+    if m:
+        return {"kind": "sync", "room": m.group(1), "voice": voice_rule(m.group(2)),
+                "now": {"people": m.group(3), "rooms": m.group(4), "board": m.group(5)}}
+    m = _SYNC_ROOMS.match(line)
+    if m:
+        items = [x.strip() for x in m.group(2).split(",") if x.strip()]
+        rooms = [r for r in map(_SYNC_ROOM.match, items) if r]
+        return {"kind": "sync_rooms", "hash": m.group(1), "more": sum(int(x[1:]) for x in items if x[1:].isdigit() and x[0] == "+"),
+                "rooms": [{"name": r.group(1), "count": int(r.group(3)), "tier": r.group(2) or "open"} for r in rooms]}
+    m = _SYNC_BOARD.match(line)
+    if m:
+        return {"kind": "sync_board", "hash": m.group(1), "count": int(m.group(2)), "id": m.group(3), "title": m.group(4) or ""}
+    return None
 
 
 def parse_message(content):

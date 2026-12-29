@@ -11,19 +11,30 @@ an announce is whatever its owner says.
   a key that isn't the one we trust for that name -> Chats until the person takes it (trust_key)
 
 Who is asked about: an address announced as a browser's; or anyone whose name a Stump lists.
+
+Nobody has to be asked when their announce carries their Stump's label (proposed to Team Stump on
+29 Dec, claude/memo-label-stump-people.md): [name, None, [], [<Stump's address>, <time>, <signature>]],
+the Stump's own word, signed, that this address is `name` there.
 """
 import threading
 import time
 
 import RNS
 import LXMF
+import RNS.vendor.umsgpack as msgpack
 from LXMF.LXMessage import LXMessage
 
 from . import e2e, stump
 from .stump_session import KEY_FROM_BETA, WIFI
 
 
+def label_text(name, address, at):
+    """What a Stump signs about someone in a browser there."""
+    return f"stump-person:{name}:{address}:{at}".encode()
+
+
 class Newcomers:
+    LABEL_S = 24 * 3600         # a label older than this (a name can go to someone else): ask
     ANNOUNCE_S = 45             # their announce, when the message came before it
     ANSWER_S = 120              # one Stump's answer
     NOTICE_S = 30               # a notification doesn't wait longer than this for it
@@ -54,6 +65,7 @@ class Newcomers:
 
     def opened(self, peer):
         """Their chat was opened by hand: before anything is written there."""
+        self.labelled(peer)
         self.core.file_known_people(peer)
         with self.lock:
             a = self.asked.get(peer)
@@ -76,6 +88,44 @@ class Newcomers:
     def forget(self, peer):
         with self.lock:
             self.asked.pop(peer, None)
+
+    # ---------------------------------------------------------------- the Stump's label in their announce
+    def labelled(self, peer):
+        """Someone we don't know yet: does their announce say, signed by a Stump we know, who they are
+        there? Then they are, with nothing to ask. -> True if we know them now. Another key than the
+        one we trust for that name isn't taken from a label: the Stump is asked, as without one."""
+        try:
+            if self.core.store.stump_address(peer) or not self.core._takes_one_packet(peer):
+                return False
+            name, at, node = self._label(peer)
+            if not node:
+                return False
+            ident = RNS.Identity.recall(bytes.fromhex(peer))
+            return self.core.session(node)._learn_key(name, ident.get_public_key().hex(), peer, "page") != "changed"
+        except Exception as e:
+            RNS.log(f"the label of {peer[:8]} couldn't be read: {e}", RNS.LOG_DEBUG)
+            return False
+
+    def _label(self, peer):
+        """-> (name, when it was signed, the Stump's entry), or three Nones: none, a wrong one, too old,
+        or a Stump whose key we don't have."""
+        none = (None, None, None)
+        d = msgpack.unpackb(RNS.Identity.recall_app_data(bytes.fromhex(peer)))
+        if len(d) < 4 or not isinstance(d[3], list) or len(d[3]) < 3:
+            return none
+        at_stump, when, sig = d[3][:3]
+        if not (isinstance(d[0], bytes) and isinstance(at_stump, bytes) and isinstance(sig, bytes) and isinstance(when, int)):
+            return none
+        name, mesh = d[0].decode("utf-8"), "mesh:" + at_stump.hex()
+        if abs(time.time() - when) > self.LABEL_S or not name or " " in name \
+                or mesh not in {n["key"] for n in self.core.store.stump_nodes()}:
+            return none
+        stump_id = RNS.Identity.recall(at_stump)
+        if stump_id is None or not stump_id.validate(sig, label_text(name, peer, when)):
+            return none
+        wifi = next((k for k in self.core.same_stump(mesh) if k.startswith(WIFI + ":")
+                     and (self.core.store.stump_node(k) or {}).get("online")), None)
+        return name, when, wifi or mesh
 
     # ---------------------------------------------------------------- whether, and where to ask
     def _due(self, a):
@@ -165,7 +215,11 @@ class Newcomers:
         try:
             if self.core._recall(bytes.fromhex(peer), wait=self.ANNOUNCE_S) is not None:
                 forged = not self._check(a)
-                state = "no" if forged or not self._worth_asking(peer) else self._ask(peer, a)
+                if not forged and self.labelled(peer):
+                    p = self.core.store.person_at(peer)
+                    state, a["node"], a["nick"] = "stump", p["node"], self.core.nick_of(p, peer)
+                else:
+                    state = "no" if forged or not self._worth_asking(peer) else self._ask(peer, a)
                 if state == "stump":
                     self.core.to_stump(peer, a["node"], a["nick"])
         except Exception as e:

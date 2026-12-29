@@ -216,8 +216,6 @@
     <string name="voice_recording">● %1$s s / 15 s · slide left to cancel</string>
     <string name="voice_release">Release to send</string>
     <string name="voice_unsupported">Voice note (format not supported yet)</string>
-    <string name="who_asking">Asking the Stump… over LoRa this can take a minute.</string>
-    <string name="who_no_answer">No answer from the Stump. Try again.</string>
     <string name="who_nobody">Nobody else is on this Stump.</string>
     <string name="who_nobody_room">Nobody else is in %1$s.</string>
     <string name="who_as_of">As of %1$s</string>
@@ -362,11 +360,9 @@
     <string name="stump_offline">%1$s is offline</string>
     <string name="stump_online">Answering</string>
     <string name="stump_not_answering">Not answering</string>
-    <string name="board_lora_asking">Asking the Stump over LoRa…</string>
     <string name="board_lora_no_answer">No answer over LoRa yet. Try again in a moment.</string>
     <string name="board_lora_gone">This notice is gone (expired?).</string>
     <string name="board_post_lora">Post over LoRa</string>
-    <string name="rooms_refreshing">refreshing…</string>
     <string name="radio_retuning">Saved · retuning the RNode…</string>
     <string name="radio_confirmed">The RNode confirmed %1$s MHz</string>
     <string name="radio_saved_no_rnode">Saved · no RNode connected: it applies when one is</string>
@@ -483,4 +479,19 @@
     <string name="voice_send_rest">%1$s there · tap to send the rest</string>
     <string name="voice_none_lora">This Stump takes no voice notes over LoRa (its admin\'s setting).</string>
     <string name="who_more">+%1$d not listed</string>
+    <!-- How a question to a Stump over LoRa goes (asking.py) -->
+    <string name="ask_idle">Not loaded yet</string>
+    <string name="ask_queued">Queued…</string>
+    <string name="ask_asking">Asking the Stump…</string>
+    <string name="ask_slow">Still trying, the radio is slow</string>
+    <string name="ask_no_answer">No answer</string>
+    <string name="sync_line">Syncing: %1$s</string>
+    <string name="sync_people">people</string>
+    <string name="sync_rooms">rooms</string>
+    <string name="sync_board">billboard</string>
+    <string name="board_count">Notices: %1$d. The newest: %2$s</string>
+    <string name="opening_title">Opening %1$s</string>
+    <string name="opening_starting">This Stump just started and is meeting the others. 30 s at most.</string>
+    <string name="opening_lists">Loading people and rooms…</string>
+    <string name="opening_enter">Go in now</string>
 </resources>

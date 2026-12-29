@@ -30,6 +30,7 @@ import RNS
 
 from . import stump
 from . import e2e
+from .asking import WAITING
 
 MESH, WIFI = "mesh", "wifi"
 POLL_BASE_S, POLL_MAX_S, POLL_JITTER = 2.0, 30.0, 0.30
@@ -43,6 +44,7 @@ BUSY = 503                          # Stump 1.0.0-beta.24: full right now, "Retr
 BUSY_RETRY_S = 2
 DIRECT_FROM_BETA = 156      # a Stump that carries messages to and from its people's own addresses
 KEY_FROM_BETA = 159         # ...and says over LoRa who someone is (/key bob)
+SYNC_FROM_BETA = 163        # ...and answers one question for people, rooms and billboard (/sync)
 NOT_WHOLE = "not sent whole"
 NO_VOICE = "this Stump takes no voice notes over LoRa (its admin's setting)"
 KEY_CHANGED = "their key changed. Tap the ⚠ at the top, compare the code, then send again"
@@ -68,6 +70,9 @@ def _note_number(data, ts):
     """The number all pieces of a voice note carry: worked out from the note, so that a note taken up
     again later has the same one."""
     return int.from_bytes(hashlib.sha256(bytes(data) + repr(float(ts)).encode()).digest()[:4], "big")
+
+
+PARTS = ("people", "rooms", "board")        # in the order /sync names them
 
 
 def mesh_key(node_hex): return f"{MESH}:{node_hex}"
@@ -728,7 +733,8 @@ class StumpSession:
         self.stump_pub = None               # the Stump's public key (from /hello): checks signed /rrc/key answers
         self.e2e_registered = False         # our sealing key is registered with this Stump (E2E over Wi-Fi)
         # Everyone on the Stump with their room ("people"): each Wi-Fi poll, or asked for over LoRa.
-        self.who = {"state": "idle", "at": 0.0, "people": [], "all": False, "more": 0}
+        self.who = {"at": 0.0, "people": [], "all": False, "more": 0}
+        self.who_line = None                # how we asked: /people, or /names on a Stump without it
         self.key_asked = {}                 # nick (lower) -> what we asked with /key over LoRa (ask_key)
         self.no_people_cmd = None           # the release of a Stump that didn't know /people
         self.boot = None                    # the Stump's current run (its poll, from 1.0.0-beta.155)
@@ -737,8 +743,18 @@ class StumpSession:
         self._e2e_misses = 0                # failed attempts in a row, and when the next may start
         self._e2e_next_try = 0.0
         # The billboard over LoRa (Stump 1.0.0-beta.38): asked with /board, read from its answer.
-        self.board_lora = {"state": "idle", "q": "", "posts": [], "items": {}, "at": 0.0,
+        self.board_lora = {"state": "idle", "q": "", "posts": [], "items": {}, "at": 0.0, "hash": None,
                            "item": None, "post": {"state": "idle"}}
+        # What it last told us over LoRa, with the Stump's hash of each: people, rooms, board (how many
+        # notices, the newest); shown at once, and what /sync compares.
+        self.parts = {p: {"hash": None, "at": 0.0, "data": None} for p in PARTS}
+        self.sync_now, self.sync_got = {}, set()    # the running /sync: each part's hash there now; what came
+        self.sync_half, self.sync_tries = 0.0, 0    # when to ask for the other half; how often we did
+        self.sync_announced = False
+        self.no_sync_cmd = None                     # the release of a Stump that didn't know /sync
+        self.synced_at = self.heard_us_at = 0.0     # its last [SYNC]; its last word to us (it has our key and route)
+        if pipe.kind == MESH:
+            self._load_parts()
         # What we asked and haven't had an answer to: answers over LoRa can come late and in
         # any order, so each is recognised by its shape, not by being the last thing asked.
         self.board_asked = {"list": None, "items": {}, "post": None}     # (arg, when) / {id: when}
@@ -757,6 +773,7 @@ class StumpSession:
         self.here_at = 0.0              # when that /names went
         self.entered_at = 0.0           # entering over Wi-Fi after a while: when (the poll's answer settles the room)
         self.polled_at = 0.0            # the last poll answer
+        self.opening_at, self.opening_ready = 0.0, False    # entering over Wi-Fi: since when; has it finished starting
         # Entering a Stump waits for this (the "verifying…" popup): FireFly proves who it is to
         # every Stump, over Wi-Fi (/hello or /auth) and LoRa (/auth), before the room opens.
         # "idle", "verifying", "ok", "not_needed" (a Stump without /auth), "failed" (+ detail).
@@ -780,6 +797,7 @@ class StumpSession:
         """After this, nothing from the node is stored any more: a poll or a reply still
         in flight when the Stump is hidden or removed must not write it back."""
         self.pipe.stop()
+        self.core.desk.cancel(self.key)
         with self.lock:
             self._save(online=0)
             self.closed = True
@@ -822,6 +840,8 @@ class StumpSession:
         if low == "/auth":
             return self.start_auth()
         self._note_join(text)
+        if self.pipe.kind == MESH:
+            self.core.wrote()
         if text.startswith(("/", "!")):
             self.last_command_at = time.time()
             self.last_sent = {"kind": "command", "id": None, "text": text, "at": time.time()}
@@ -844,6 +864,8 @@ class StumpSession:
         room = room.strip().lstrip("#")
         if room:
             self._note_join(f"/join {room}")
+            if self.pipe.kind == MESH:
+                self.core.wrote()
             self.pipe.send(f"/join {room}")
 
     def busy_state(self):
@@ -855,8 +877,9 @@ class StumpSession:
         if self.join_target and now - self.join_at < min(JOIN_WINDOW_S, wait) and \
                 not stump.same_room(self.join_target, self.room or ""):
             joining = self.join_target
-        return {"joining": joining, "refreshing": bool(self.rooms_asked_at and now - self.rooms_asked_at < wait),
-                "checking_room": self.checking_room()}
+        refreshing = self.part_state("rooms") in WAITING if self.pipe.kind == MESH else \
+            bool(self.rooms_asked_at and now - self.rooms_asked_at < wait)
+        return {"joining": joining, "refreshing": refreshing, "checking_room": self.checking_room()}
 
     def _note_join(self, line):
         parts = line.split()
@@ -928,47 +951,202 @@ class StumpSession:
             self.names_quiet.add(room)
             self.pipe.send("/names")
 
-    WHO_WAIT_S = 90
+    # ---------------------------------------------------------------- what we ask over LoRa (asking.py)
+    def _load_parts(self):
+        """What this Stump last said, from before: shown at once, with its time."""
+        kept = self.store.parts(self.key)
+        for p in PARTS:
+            if p in kept:
+                self.parts[p] = kept[p]
+        if self.parts["people"]["data"]:
+            self.who = dict(self.parts["people"]["data"], at=self.parts["people"]["at"])
+        if "notices" in kept:
+            n = kept["notices"]
+            self.board_lora.update(state="ok" if n["data"] else "empty", posts=n["data"], at=n["at"], hash=n["hash"])
+
+    def _keep_part(self, part, data, hash=None, at=None):
+        self.parts[part] = {"hash": hash, "at": at or time.time(), "data": data}
+        self.store.keep_part(self.key, part, hash, self.parts[part]["at"], data)
+
+    def _part_in(self, part):
+        """This part just came, however it was asked."""
+        self.sync_got.add(part)
+        self.core.desk.answered(self.key, part)
+
+    def part_state(self, part):
+        """idle | queued | asking | slow | no_answer | ok, for people, rooms or board."""
+        own, sync = self.core.desk.view(self.key, part), self.core.desk.view(self.key, "sync")
+        if own not in ("ok", "idle"):
+            return own
+        if sync not in ("ok", "idle") and part not in self.sync_got:
+            return sync
+        return "ok" if self.parts[part]["at"] else "idle"
+
+    def _question(self, line):
+        self.last_command_at = time.time()
+        msg_id = self.pipe.send(line)
+        if msg_id is not None:
+            self.core.desk.ours.add(msg_id)     # not something the person wrote
+
+    def can_sync(self):
+        return self.pipe.kind == MESH and self._release_from(SYNC_FROM_BETA) and self.no_sync_cmd != self._release()
+
+    def _release(self):
+        return (self.store.stump_node(self.key) or {}).get("release") or ""
+
+    def sync(self):
+        """People, rooms and billboard with one question (Stump 1.0.0-beta.163), which also says
+        "I'm here". We send the hash of what we have; what differs comes back, in two messages at most."""
+        def go():
+            self.sync_now, self.sync_got, self.sync_half, self.sync_tries = {}, set(), 0.0, 0
+            self.sync_announced = False
+            self._send_sync()
+        self.core.desk.ask(self.key, "sync", go, tick=self._sync_tick)
+
+    def _send_sync(self):
+        self._question("/sync " + " ".join(self.parts[p]["hash"] or "-" for p in PARTS))
+
+    SYNC_REST_S = 15                    # the other half of the answer: asked for after this
+    SYNC_AGAIN_S = 12                   # "[SYNC] ?": the Stump answers once every 10 s
+    SYNC_TRIES = 3
+
+    def _sync_tick(self):
+        """While it waits. Half of it came: ask for the rest, by the hashes of what we have. Nothing at
+        all: the Stump may not have our key or our route any more, so we announce, once."""
+        now, sent = time.time(), getattr(self.pipe, "sent_at", 0)
+        if self.sync_half:
+            if now > self.sync_half and self.sync_tries < self.SYNC_TRIES:
+                self.sync_half, self.sync_tries = now + self.SYNC_REST_S, self.sync_tries + 1
+                self.core.desk.again(self.key, "sync")
+                self._send_sync()
+        elif not self.sync_announced and now - sent > self.core.desk.SLOW_S:
+            self.sync_announced = True
+            if now - getattr(self.core, "last_announce", 0) > self.ANNOUNCE_GAP_S:
+                self.core.announce()
+
+    def _sync_answer(self, lines, verified):
+        """The Stump's "[SYNC] …", "[ROOMS …] …" and "[BOARD …] …" lines, each by itself worth taking,
+        in any order and however late. Only signed by the Stump."""
+        if not lines or not lines[0]["kind"].startswith("sync") or self.batch_room is not None:
+            return False
+        if not verified:
+            return True
+        now, waiting = time.time(), self.core.desk.open(self.key, "sync")
+        for p in lines:
+            if p["kind"] == "sync_later":
+                self.sync_half = now + self.SYNC_AGAIN_S
+            elif p["kind"] == "sync":
+                self._sync_said(p, [x for x in lines if x["kind"] in ("people", "people_more")])
+            elif p["kind"] == "sync_rooms":
+                known = {r["name"]: r for r in (self.store.stump_node(self.key) or {}).get("rooms", [])}
+                rooms = {r["name"]: dict(r, topic=(known.get(r["name"]) or {}).get("topic") or "") for r in p["rooms"]}
+                self._save(rooms=sorted((dict(known, **rooms) if p["more"] else rooms).values(), key=lambda r: r["name"]))
+                self._keep_part("rooms", {"more": p["more"]}, p["hash"])
+                self._part_in("rooms")
+            elif p["kind"] == "sync_board":
+                self._keep_part("board", {"count": p["count"], "id": p["id"], "title": p["title"]}, p["hash"])
+                self._board_on()
+                self._part_in("board")
+        rest = [x for x in PARTS if self.sync_now.get(x, "-") not in ("-", self.parts[x]["hash"])]
+        if self.sync_now and not rest:
+            self.sync_half = 0.0
+            self.core.desk.answered(self.key, "sync")
+        elif waiting and not self.sync_half:
+            self.sync_half = now + self.SYNC_REST_S
+        self.store.version += 1
+        return True
+
+    def _sync_said(self, p, people):
+        """Its first line: our room, its rule for voice notes, each part's hash; who's here behind it."""
+        now = time.time()
+        self.synced_at, self.sync_now = now, p["now"]
+        if not (self.join_target and now - self.join_at < JOIN_WINDOW_S):
+            self._set_room(p["room"])
+        if p["voice"] and p["voice"] != self.core.voice_rule(self.key):
+            self.core.set_voice_rule(self.key, p["voice"])
+        if people:
+            self._people_answer(people, p["now"]["people"])
+        for part in PARTS:
+            if p["now"][part] == self.parts[part]["hash"]:      # as we have it: true again now
+                self._keep_part(part, self.parts[part]["data"], self.parts[part]["hash"])
+                if part == "people":
+                    self.who = dict(self.who, at=now)
+                self._part_in(part)
+        if p["now"]["board"] == "-":                            # no billboard on this Stump
+            self.board_lora.update(state="off", posts=[])
+            self._part_in("board")
+        else:
+            self._board_on()
+
+    def _board_on(self):
+        if self.board_lora["state"] == "off":                   # switched on since
+            self.board_lora["state"] = "idle"
+
+    def _people_answer(self, lines, hash=None):
+        """[PEOPLE] lines: everyone on the Stump with their room; the whole list comes in one message."""
+        self._who_answer([[stump.bare_nick(n.rstrip("*")), p["room"], int(n.endswith("*"))]
+                          for p in lines if p["kind"] == "people" for n in p["names"]], True,
+                         sum(p["count"] for p in lines if p["kind"] == "people_more"), hash)
 
     def ask_people(self):
-        """Who's on this Stump, asked by hand over LoRa (Wi-Fi polls bring it). Once: a second tap while
-        the first question waits for its answer sends nothing (29 Dec). /names lists our
+        """Who's on this Stump, asked by hand over LoRa (Wi-Fi polls bring it). /names lists our
         own room only, and over LoRa we're in #lora-mesh while browsers are in #main. /people lists
         every room; a Stump that doesn't know it: /names, then /rooms for how many are elsewhere."""
-        if self.who_view()["state"] == "asking":
+        if self.pipe.kind != MESH:
             return
-        self.who = dict(self.who, state="asking", at=time.time())
-        release = (self.store.stump_node(self.key) or {}).get("release") or ""
-        self._ask_who("/names" if self.no_people_cmd == release else "/people")
+        if self.can_sync():
+            return self.sync()
+        line = "/names" if self.no_people_cmd == self._release() else "/people"
+        self.core.desk.ask(self.key, "people", lambda: self._ask_who(line))
 
     def _ask_who(self, line):
+        self.who_line = line
         if line == "/names":
             self.names_quiet.add((self.room or "").lstrip("#"))     # shown on the page, not as a line
-        self.pipe.send(line)
+        self._question(line)
 
     def who_view(self):
-        w = dict(self.who)
-        if w["state"] == "asking" and time.time() - w["at"] > self.WHO_WAIT_S:
-            w["state"] = "no_answer"
-        return w
+        """The last list we have, and how the question about it goes."""
+        return dict(self.who, state=self.part_state("people") if self.pipe.kind == MESH else "ok" if self.who["at"] else "idle")
 
-    def _who_answer(self, people, everyone, more=0):
+    def _who_answer(self, people, everyone, more=0, hash=None):
         """`more`: how many the Stump left out (its answer is one packet)."""
-        self.who = {"state": "ok", "at": time.time(), "people": people, "all": everyone, "more": more}
+        self.who = {"at": time.time(), "people": people, "all": everyone, "more": more}
+        self._keep_part("people", {"people": people, "all": everyone, "more": more}, hash)
+        self._part_in("people")
         self.store.version += 1             # (kept in memory only: the screen is told here)
+
+    def refresh_rooms(self):
+        """The rooms and how many are in each, asked by hand."""
+        if self.pipe.kind != MESH:
+            return self.command("/rooms")
+        if self.can_sync():
+            return self.sync()
+        self.core.desk.ask(self.key, "rooms", lambda: self._question("/rooms"))
+
+    def sync_view(self):
+        """For the line at the top of the chat while a Stump is opened over LoRa: nothing to wait for,
+        only what has come and what hasn't. None when there's nothing to say."""
+        st = self.core.desk.view(self.key, "sync") if self.pipe.kind == MESH else "idle"
+        if st in ("idle", "ok"):
+            return None
+        return {"state": st, **{p: p in self.sync_got for p in PARTS}}
 
     def command(self, line):
         self._note_join(line)
-        if line.strip().lower() in ("/names", "/who"):      # typed: its answer is a line in the room
+        low = line.strip().lower()
+        if low in ("/names", "/who"):       # typed: its answer is a line in the room
             self.names_quiet.discard((self.room or "").lstrip("#"))
-            if self.who["state"] == "asking":
-                self.who = dict(self.who, state="idle")
-        if line.strip().lower() == "/rooms":
+            if self.who_line == "/names":
+                self.core.desk.cancel(self.key, "people")
+        if low == "/rooms":
+            if self.pipe.kind == MESH:
+                self.core.desk.sent_by_hand(self.key, "rooms")
             self.rooms_asked_at = time.time()
         self.last_command_at = time.time()
         self.pipe.send(line, control=line.startswith("/auth"))
 
-    BOARD_WAIT_S = 120                  # after this, the tab says "no answer yet" (it's still taken)
+    BOARD_WAIT_S = 120                  # a notice we post: after this, the tab says "no answer yet" (it's still taken)
     BOARD_KEEP_S = 30 * 60              # an answer this late is still recognised (LoRa, a long post)
 
     @property
@@ -981,22 +1159,33 @@ class StumpSession:
         return min(waiting, key=lambda w: w[2]) if waiting else None
 
     def board_request(self, q=""):
-        """/board [words]: the newest notices (at most 5), their titles."""
+        """/board [words]: the newest notices (at most 5), their titles. The last list stays meanwhile."""
         q = " ".join(str(q or "").split())
-        with self.lock:
+
+        def go():
             self.board_asked["list"] = (q, time.time())
-            self.board_lora.update(state="waiting", q=q, at=time.time())
-        self.pipe.send(f"/board {q}".rstrip())
-        self.core.emit({"type": "changed"})
+            self.board_lora["q"] = q
+            self._question(f"/board {q}".rstrip())
+        if self.core.desk.ask(self.key, "board", go):
+            self.core.emit({"type": "changed"})
 
     def board_item(self, pid):
         """/board <id>: one notice, its title and body."""
         pid = str(pid).lstrip("#")
-        with self.lock:
+
+        def go():
             self.board_asked["items"][pid] = time.time()
-            self.board_lora["item"] = pid
-        self.pipe.send(f"/board {pid}")
-        self.core.emit({"type": "changed"})
+            self._question(f"/board {pid}")
+        self.board_lora["item"] = pid
+        if self.core.desk.ask(self.key, "notice:" + pid, go):
+            self.core.emit({"type": "changed"})
+
+    def notices_asked(self):
+        """The notices whose text was asked for: {number: queued | asking | slow | no_answer}."""
+        with self.core.desk.lock:
+            whats = [w for k, w in self.core.desk.items if k == self.key and w.startswith("notice:")]
+        states = {w[7:]: self.core.desk.view(self.key, w) for w in whats}
+        return {pid: st for pid, st in states.items() if st != "ok"}
 
     def board_post(self, title, body=""):
         """/post <title> | <body>: title 80, body 600 (its line breaks kept)."""
@@ -1007,6 +1196,7 @@ class StumpSession:
         with self.lock:
             self.board_asked["post"] = (title, time.time())
             self.board_lora["post"] = {"state": "waiting", "title": title}
+        self.core.wrote()                   # (written by someone: it doesn't queue)
         self.pipe.send(f"/post {title} | {body}" if body else f"/post {title}")
         self.core.emit({"type": "changed"})
         return True
@@ -1035,7 +1225,7 @@ class StumpSession:
         def item_for(found):
             return next((p for p in a["items"] if p.startswith(found) or found.startswith(p)), None)
 
-        done = False
+        done, answered = False, None
         if a["post"] and stump.POST_OK.match(first):                       # "✓ #id": our post is in
             b["post"] = {"state": "ok", "id": stump.POST_OK.match(first).group(1), "title": a["post"][0]}
             a["post"] = None
@@ -1044,37 +1234,48 @@ class StumpSession:
                 (len(nonblank) > 1 or not item_for(m.group(1))):            # the titles (every line one)
             b.update(state="ok", posts=[{"id": x.group(1), "title": x.group(2)}
                                         for x in (stump.BOARD_LINE.match(l) for l in nonblank)], at=now)
+            self._board_listed(a["list"][0])
             a["list"] = None
-            done = True
+            done, answered = True, "board"
         elif m and item_for(m.group(1)):                                  # "#id title" + its text
             pid = item_for(m.group(1))
             start = next(i for i, l in enumerate(lines) if l.strip())
             b["items"][pid] = {"id": pid, "title": m.group(2), "body": "\n".join(lines[start + 1:]).strip()}
             del a["items"][pid]
-            done = True
+            done, answered = True, "notice:" + pid
         elif any(x in low for x in stump.BOARD_GONE) and any(p in first for p in a["items"]):
             pid = next(p for p in a["items"] if p in first)
             b["items"][pid] = {"id": pid, "gone": True}
             del a["items"][pid]
-            done = True
+            done, answered = True, "notice:" + pid
         elif any(x in low for x in stump.BOARD_OFF):
             b.update(state="off", posts=[], at=now)
+            for pid in list(a["items"]):
+                self.core.desk.answered(self.key, "notice:" + pid)
             a.update(list=None, post=None, items={})
-            done = True
+            done, answered = True, "board"
         elif a["list"] and any(x in low for x in stump.BOARD_NOTHING):
             b.update(state="empty", posts=[], at=now)
+            self._board_listed(a["list"][0])
             a["list"] = None
-            done = True
+            done, answered = True, "board"
         elif a["post"] and len(nonblank) == 1 and not m and \
                 not first.startswith(("<", "[DM]", "*", "✓ ", "✗ ", "→ ", "✎ ", "=", "?", "⊖", "⊘")):
             b["post"] = {"state": "refused", "message": first, "title": a["post"][0]}  # why it wasn't posted
             a["post"] = None
             done = True
+        if answered:
+            self.core.desk.answered(self.key, answered)
         if done:
-            if b.get("state") == "waiting" and not a["list"]:
-                b["state"] = "ok" if b.get("posts") else b.get("state")
             self.core.emit({"type": "changed"})
         return done
+
+    def _board_listed(self, q):
+        """The list came: kept with the Stump's hash of the billboard, to tell when there's something new."""
+        b = self.board_lora
+        b["hash"] = None if q else self.parts["board"]["hash"]
+        if not q:
+            self.store.keep_part(self.key, "notices", b["hash"], b["at"], b["posts"])
 
     def send_dm(self, nick, text):
         nick, text = nick.strip().lstrip("~"), text.strip()
@@ -1125,6 +1326,8 @@ class StumpSession:
     def _dm_through(self, dm_id, nick, text, ts):
         """Through the Stump: over Wi-Fi sealed on its way out, over LoRa as it is."""
         self.last_sent = {"kind": "dm", "id": dm_id, "text": text, "at": ts}
+        if self.pipe.kind == MESH:
+            self.core.wrote()
         if hasattr(self.pipe, "send_dm"):
             msg_id = self.pipe.send_dm(nick, text, dm_id, ts)
         else:
@@ -1208,6 +1411,9 @@ class StumpSession:
         return bool(nick) and self.pipe.kind == MESH and self._release_from(KEY_FROM_BETA) and " " not in nick \
             and nick not in self.bots and nick != self.my_nick() and self._thread_for_stump(nick) is None
 
+    def _key_state(self, nick):
+        return self.core.desk.view(self.key, "key:" + nick.lower())
+
     def ask_key(self, nick, sending=False, older=None):
         """Ask who `nick` is, unless it's being asked or was lately. -> {"state": asking | known |
         none (no key) | changed | no_answer, "new": their new key, "where", "after": what waits for it}."""
@@ -1215,30 +1421,41 @@ class StumpSession:
             older = self.KEY_NONE_S if sending else self.KEY_KEEP_S
         with self.lock:
             a = self.key_asked.get(nick.lower())
+            if a and a["state"] == "asking" and sending:
+                self.core.desk.hurry(self.key, "key:" + nick.lower())       # a message waits for it
             if a and (a["state"] == "asking" or time.time() - a["at"] < older
                       and not (sending and a["state"] != "none")):
                 return a
             a = {"nick": nick, "state": "asking", "at": time.time(), "new": (a or {}).get("new"), "said": None,
-                 "came": threading.Event(), "after": [], "settled": threading.Event()}
+                 "came": threading.Event(), "after": [], "settled": threading.Event(), "went": threading.Event()}
             self.key_asked[nick.lower()] = a
+
+        def go():
+            a["went"].set()
+            self._question(f"/key {nick}")
+        self.core.desk.ask(self.key, "key:" + nick.lower(), go, now=sending, rank=0)
         threading.Thread(target=self._ask_key, args=(a,), daemon=True, name="stump-who-is").start()
         return a
 
     def _ask_key(self, a):
-        state = "no_answer"
+        state, what = "no_answer", "key:" + a["nick"].lower()
         try:
+            a["went"].wait(self.KEY_LATE_S)     # its turn
             for _ in range(self.KEY_TRIES):
-                a["said"] = None
-                a["came"].clear()
-                self.pipe.send(f"/key {a['nick']}")
                 if not a["came"].wait(self.KEY_WAIT_S) or self.closed:
                     break
                 if a["said"]["where"] != "?":
+                    self.core.desk.answered(self.key, what)
                     state = self._key_said(a, a["said"])
                     break
-                time.sleep(self.KEY_AGAIN_S)
+                a["came"].clear()
+                if not a["came"].wait(self.KEY_AGAIN_S):
+                    self.core.desk.again(self.key, what)
+                    self._question(f"/key {a['nick']}")
         except Exception as e:
             RNS.log(f"/key {a['nick']} on {self.key} failed: {e}", RNS.LOG_WARNING)
+        if state == "no_answer":
+            self.core.desk.gave_up(self.key, what)
         self._key_settled(a, state)
 
     def _key_answer(self, p):
@@ -1250,6 +1467,7 @@ class StumpSession:
             a["said"] = p
             a["came"].set()
         elif a["state"] == "no_answer" and p["where"] != "?" and time.time() - a["at"] < self.KEY_LATE_S:
+            self.core.desk.answered(self.key, "key:" + a["nick"].lower())
             threading.Thread(target=lambda: self._key_settled(a, self._key_said(a, p)), daemon=True,
                              name="stump-who-is").start()
 
@@ -1321,7 +1539,8 @@ class StumpSession:
         state = self.ask_key(nick)["state"]
         if state == "none":
             return {"state": "lora", "why": "no_key"}
-        return {"state": "waiting", "via": "lora", "why": "asking" if state == "asking" else "no_answer"}
+        why = self._key_state(nick) if state == "asking" else "no_answer"       # queued | asking | slow
+        return {"state": "waiting", "via": "lora", "why": why if why in WAITING else "asking" if state == "asking" else why}
 
     def _key_to_seal(self, nick):
         """Over Wi-Fi. -> (their key, as ensure_peer_key gives it, None); (None, None) when this person
@@ -1616,6 +1835,8 @@ class StumpSession:
         # sent, so such a sentence can fail this note with its words.
         self.voice_sent_at[dm_id] = time.time()
         self.last_sent = {"kind": "voice", "id": dm_id, "text": None, "at": time.time()}
+        if self.pipe.kind == MESH:
+            self.core.wrote()
         msg_id = self.pipe.send_voice(nick, mode, data, dm_id, ts)
         if msg_id:
             self.store.update_dm(dm_id, msg_id=msg_id)
@@ -1691,22 +1912,28 @@ class StumpSession:
         if self.pipe.kind == WIFI:
             return
         quiet = time.time() - getattr(self.pipe, "sent_at", 0)
-        if quiet < self.PRESENT_S:
+        sync = self.can_sync() and time.time() - self.synced_at >= self.PRESENT_S
+        if quiet < self.PRESENT_S and not sync:
             return
         self.here_room = None
         if quiet > self.BACK_S:
             self._landed_anew()
         # Our announce first (Nov 21): the Stump takes our message once it has our route and
         # our key, and after a while (a switch from its Wi-Fi, a quiet spell) it may not;
-        # announcing by hand fixed it. Not if we announced within the last minute: the air
-        # stays quiet.
-        if time.time() - getattr(self.core, "last_announce", 0) > self.ANNOUNCE_GAP_S:
+        # announcing by hand fixed it. Not if we announced within the last minute, nor if the Stump
+        # wrote to us lately (29 Dec: it has both then; and _sync_tick announces if nothing comes back).
+        heard = sync and time.time() - self.heard_us_at < self.HEARD_US_S
+        if not heard and time.time() - getattr(self.core, "last_announce", 0) > self.ANNOUNCE_GAP_S:
             try:
                 self.core.announce()
             except Exception as e:
                 RNS.log(f"announce before entering failed: {e}", RNS.LOG_DEBUG)
-        self.pipe.here()
+        if sync:
+            self.sync()                         # says "I'm here" too, and brings what changed
+        else:
+            self.pipe.here()
 
+    HEARD_US_S = 20 * 60
     BACK_S = 3600               # how long a Stump keeps the room of someone gone quiet (rrc_mesh BACK_S)
 
     def _landed_anew(self):
@@ -1734,6 +1961,32 @@ class StumpSession:
         wake = getattr(self.pipe, "wake", None)
         if wake is not None:
             wake.set()
+
+    OPENING_S = 30              # a Stump that just started is open after this, whoever it still waits for
+    LISTS_S = 6                 # and the lists don't hold anyone up longer than this
+
+    def opening(self):
+        """Entering over Wi-Fi, once we're verified: the short wait before the chat. -> {"done",
+        "stumps": [[name, connected], ...]}: a Stump that just started is meeting the others (its
+        /rrc/sync.json, 1.0.0-beta.153; the poll says it to browsers only), and its first lists."""
+        now, stumps = time.time(), []
+        if self.pipe.kind != WIFI:
+            return {"done": True, "stumps": stumps}
+        if not self.opening_at or now - self.opening_at > self.OPENING_S + 10:
+            self.opening_at, self.opening_ready = now, False
+        if not self.opening_ready:
+            try:
+                status, raw = self.pipe._call("GET", "/rrc/sync.json", timeout_ms=3000)
+                d = json.loads(raw) if status == 200 else {}
+                self.opening_ready = d.get("ready") is not False
+                stumps = [[str(x[0]), bool(x[1])] for x in d.get("stumps") or [] if isinstance(x, list) and len(x) == 2]
+            except Exception:                   # an older Stump, or it isn't answering: the chat says so itself
+                self.opening_ready = True
+        lists = self.polled_at > now - 60 or now - self.opening_at > self.LISTS_S
+        done = self.opening_ready and lists or now - self.opening_at > self.OPENING_S
+        if done:
+            self.opening_at = 0.0
+        return {"done": done, "stumps": [] if self.opening_ready else stumps}
 
     def checking_room(self):
         """Is the room we'd show still being checked with the Stump (entering after a while)?
@@ -1930,6 +2183,7 @@ class StumpSession:
     def on_mesh_content(self, content, audio=None, title=None, verified=True):
         """`verified`: the message is signed by this Stump (who someone is, it must be)."""
         self.set_online(True)
+        self.heard_us_at = time.time()      # sealed for us, and it got here: the Stump has our key and our route
         # Each pushed batch names its room in the LXMF title (#lxmf, #main); a batch of
         # DMs or replies has none. Lines queued just before a /join keep their own room.
         t = (title or "").strip()
@@ -1950,15 +2204,15 @@ class StumpSession:
             if verified:
                 self._key_answer(lines[-1])
             return
+        if self._sync_answer(lines, verified):
+            return
         rooms = [p for p in lines if p["kind"] == "people"]
         if self.batch_room is None and audio is None and not rooms and self._board_answer(content):
             return                          # the answer to our /board or /post
-        if rooms:                           # the whole list comes in one message
-            self._who_answer([[stump.bare_nick(n.rstrip("*")), p["room"], int(n.endswith("*"))]
-                              for p in rooms for n in p["names"]], True,
-                             sum(p["count"] for p in lines if p["kind"] == "people_more"))
+        if rooms:
+            self._people_answer([p for p in lines if p["kind"].startswith("people")])
         for parsed in lines:
-            if parsed["kind"] in ("people", "people_more"):
+            if parsed["kind"] in ("people", "people_more") or parsed["kind"].startswith("sync"):
                 continue
             if parsed["kind"] == "dm":
                 self._handle_dm(parsed["author"], parsed["text"], audio=audio)
@@ -2174,8 +2428,14 @@ class StumpSession:
             self.join_target = None                     # refused: we stay where we are
             return self.store.add_line(self.key, self.room, "reply", p["text"])
         if k == "unknown_command":
-            if self.who["state"] == "asking" and p["text"].startswith("? /people"):
-                self.no_people_cmd = (self.store.stump_node(self.key) or {}).get("release") or ""
+            desk = self.core.desk
+            if desk.open(self.key, "sync") and p["text"].startswith("? /sync"):
+                self.no_sync_cmd = self._release()          # (it has us in its room now, as with "I'm here")
+                desk.cancel(self.key, "sync")
+                return self.ask_people()
+            if desk.open(self.key, "people") and p["text"].startswith("? /people"):
+                self.no_people_cmd = self._release()
+                desk.again(self.key, "people")
                 return self._ask_who("/names")
             asking = [a for a in list(self.key_asked.values()) if a["state"] == "asking"]
             if asking and p["text"].startswith("? /key"):       # it can't say who anyone is
@@ -2218,6 +2478,9 @@ class StumpSession:
             return self.store.add_line(self.key, self.room, "system", f"→ #{self.room}")
         if k == "room":
             self.rooms_asked_at = 0.0           # its answer is in
+            if self.pipe.kind == MESH:
+                self._keep_part("rooms", {"more": 0})
+                self._part_in("rooms")
             node = self.store.stump_node(self.key) or {}
             rooms = {r["name"]: r for r in node.get("rooms", [])}
             rooms[p["room"]] = {"name": p["room"], "count": p["count"], "tier": p["tier"], "topic": p["topic"]}
@@ -2225,9 +2488,9 @@ class StumpSession:
         if k == "names":
             room = p["room"].lstrip("#")
             self.names[room] = [stump.bare_nick(n) for n in p["names"]]     # "@alice" (op) is alice
-            if self.who["state"] == "asking" and self.pipe.kind == MESH:
+            if self.who_line == "/names" and self.core.desk.open(self.key, "people"):
                 self._who_answer([[n, room, 0] for n in self.names[room]], False)
-                self.command("/rooms")      # how many are in the other rooms
+                self.refresh_rooms()        # how many are in the other rooms
             asked, self.here_room = self.here_room, None
             if asked and not stump.same_room(room, self.room or ""):
                 # Not where we thought (it had let us go after 5 quiet minutes): show where the

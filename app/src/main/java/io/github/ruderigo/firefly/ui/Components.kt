@@ -371,3 +371,34 @@ fun ReachInfo(address: String) {
             "↑ %s  ↓ %s".format(bytes(i.optLong("tx")), bytes(i.optLong("rx"))))
     }
 }
+
+
+/**
+ * How a question to a Stump over LoRa goes (asking.py): "queued", "asking", "slow", "no_answer",
+ * "idle" (never asked), "ok". The same words and the same lock wherever something is asked for.
+ */
+fun askWaits(state: String): Boolean = state == "queued" || state == "asking" || state == "slow"
+
+@Composable
+fun askText(state: String): String? = when (state) {
+    "idle" -> stringResource(R.string.ask_idle)
+    "queued" -> stringResource(R.string.ask_queued)
+    "asking" -> stringResource(R.string.ask_asking)
+    "slow" -> stringResource(R.string.ask_slow)
+    "no_answer" -> stringResource(R.string.ask_no_answer)
+    else -> null
+}
+
+/** That, as a line: something turns while the answer is on its way. Nothing once it's there. */
+@Composable
+fun AskLine(state: String, modifier: Modifier = Modifier, text: String? = askText(state)) {
+    if (text == null) return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (askWaits(state)) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp),
+                color = if (state == "queued") Amber.Dim else Amber.Ember, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(color = if (state == "no_answer") Amber.Error else Amber.Muted))
+    }
+}

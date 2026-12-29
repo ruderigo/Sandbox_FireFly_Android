@@ -29,6 +29,7 @@ from . import e2e, stump, ztext
 from .radio import RadioManager
 from .settings import Paths, Settings
 from .store import Store
+from .asking import Desk
 from .newcomers import Newcomers, unknown_source
 from .stump_session import (MeshPipe, StumpSession, UrllibHttp, WifiPipe, mesh_key, normalize_base, voice_label,
                             wifi_key)
@@ -108,6 +109,8 @@ class Core:
         self._lanes = {}                        # (address, voice?) -> what waits to go straight to them (_direct)
         self._filing = threading.RLock()        # which conversation a message goes in: one at a time (before _pieces_lock)
         self.newcomers = Newcomers(self)
+        self.desk = Desk(self)                  # the questions to Stumps over LoRa: one at a time
+        self._wrote_at = 0.0                    # when someone last wrote something (it goes before a question)
         self._pieces_lock = threading.Lock()    # voice notes coming in pieces: one piece at a time
         self._relocate_tried = stump.Recent()   # key -> when we last asked where it went
         self.extra_ifaces = []      # AutoInterface / TCP interfaces we attached
@@ -991,6 +994,8 @@ class Core:
         text = text.rstrip()
         if (not text and not audio) or peer_hex in self.blocked:
             return None
+        if not self.is_stump(peer_hex):
+            self.wrote()
         if (method == "auto" and not audio and not title and not self.is_stump(peer_hex)
                 and len(text.encode("utf-8")) > e2e.MAX_LORA_TEXT and self._takes_one_packet(peer_hex)):
             return [self.send(peer_hex, t, method="opportunistic") for t in e2e.cut(text)][-1]
@@ -999,6 +1004,24 @@ class Core:
                          args=(msg_id, peer_hex, text, method, title, allow_propagation, audio),
                          daemon=True).start()
         return msg_id
+
+    def wrote(self):
+        """The person wrote something: the questions to Stumps wait till it's gone."""
+        self._wrote_at = time.time()
+
+    def someone_writes(self, most):
+        """Is something they wrote still on its way out? For `most` seconds at most."""
+        if time.time() - self._wrote_at > most:
+            return False
+        with self.lock:
+            return bool(self._lanes) or any(i not in self.desk.ours for i in self.outbound)
+
+    def _announced_to(self, peer_hex, within):
+        """Did our last announce, no longer ago than that, go out the way this one is reached?"""
+        if time.time() - self.last_announce > within:
+            return False
+        way = RNS.Transport.next_hop_interface(bytes.fromhex(peer_hex))
+        return way is not None and id(way) in self.announced_on
 
     def here(self, peer_hex):
         """"I'm here" to a Stump over LoRa (Stump 1.0.0-beta.91): a message with no text. The
@@ -1039,7 +1062,8 @@ class Core:
             # A Stump: right before its first message, unless we announced just now (an announce
             # at start-up can go out before the link to it is up, Nov 17: it then took our
             # first message as unverified).
-            if time.time() - self.last_announce > (2 if peer_hex in self.stumps else INTRODUCE_AFTER_S):
+            if time.time() - self.last_announce > (2 if peer_hex in self.stumps else INTRODUCE_AFTER_S) \
+                    and not self._announced_to(peer_hex, INTRODUCE_AFTER_S):
                 self.announce()
                 time.sleep(1.0)
         dest_hash = bytes.fromhex(peer_hex)
@@ -1127,6 +1151,7 @@ class Core:
         """Into this person's line: one message at a time, so they arrive in the order they were
         written, a lost packet included (28 Dec: each had its own thread). Voice notes have a line
         of their own: a text doesn't wait minutes behind one."""
+        self.wrote()
         lane = (addr, parts[0][1] is not None)
         with self.lock:
             waiting = self._lanes.get(lane)
@@ -1219,6 +1244,7 @@ class Core:
         """A message from the own address of someone we know at a Stump goes in that conversation,
         unless we last wrote with them in Chats. (Someone in a browser is only at the Stump.)
         -> True if it's filed (or a repeat)."""
+        self.newcomers.labelled(peer)
         p = self.store.person_at(peer)
         if p is None or not self.in_browser(peer, p) and self.store.last_message_at(peer) > p["at"]:
             return False
@@ -1235,6 +1261,8 @@ class Core:
     def _on_piece(self, peer, lxm, piece, verified):
         """A numbered piece of a voice note (a browser's, over LoRa): in the Stump conversation with
         them, or in Chats, by the same rule as a text (_file_direct)."""
+        if verified:
+            self.newcomers.labelled(peer)
         p = self.store.person_at(peer) if verified else None
         if p is not None and self.stump_blocks(p["node"], p["nick"]):
             return
@@ -1328,10 +1356,10 @@ class Core:
 
     def _takes_one_packet(self, peer_hex):
         """An address announced as [name, None, []], as a Stump does for someone in a browser: no
-        links there, so a long text goes in pieces."""
+        links there, so a long text goes in pieces. (More may follow: its Stump's label.)"""
         try:
             d = msgpack.unpackb(RNS.Identity.recall_app_data(bytes.fromhex(peer_hex)))
-            return isinstance(d, list) and len(d) == 3 and d[1] is None and d[2] == []
+            return isinstance(d, list) and len(d) >= 3 and d[1] is None and d[2] == []
         except Exception:
             return False
 

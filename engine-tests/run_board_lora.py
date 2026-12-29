@@ -35,7 +35,9 @@ view = lambda: json.loads(api.stump_board_lora_view(K))
 room = lambda: [l["body"] for l in json.loads(api.stump_view(K))["lines"]]
 
 api.stump_board_lora(K)
-check("/board asked over LoRa", sent[-1] == "/board" and view()["state"] == "waiting", (sent, view()["state"]))
+check("/board asked over LoRa", sent[-1] == "/board" and view()["ask"] == "asking" and view()["state"] == "idle", (sent, view()))
+n = len(sent); api.stump_board_lora(K)
+check("...a second tap sends nothing", len(sent) == n, sent)
 sess.on_mesh_content("#482193 Marché samedi\n#612803 Vélo à vendre")       # the Stump's answer
 v = view()
 check("its answer is the list: ids and titles", v["state"] == "ok"
@@ -68,7 +70,7 @@ check("an empty title isn't sent", api.stump_board_lora_post(K, "   ") == "false
 # A batch that isn't the answer (a room line arriving meanwhile) isn't taken for it.
 api.stump_board_lora(K)
 sess.on_mesh_content("<alice> hello there", title="#main")
-check("a room line meanwhile stays a room line", view()["state"] == "waiting" and any("hello there" in l["body"] for l in json.loads(api.stump_view(K, "main"))["lines"]))
+check("a room line meanwhile stays a room line", view()["ask"] == "asking" and any("hello there" in l["body"] for l in json.loads(api.stump_view(K, "main"))["lines"]))
 sess.on_mesh_content("no billboard on this Stump")
 check("billboard switched off: off", view()["state"] == "off")
 for words in ("pas de babillard sur cette Bûche", "no hay tablón en este Tronco",     # Stump 1.0.0-beta.53
@@ -82,12 +84,18 @@ for words in ("pas de babillard sur cette Bûche", "no hay tablón en este Tronc
 # none into the room.
 sess.board_asked = {"list": None, "items": {}, "post": None}
 api.stump_board_lora_post(K, "8011001", "6000" + "10" * 250)
+check("a notice someone writes goes at once", sent[-1].startswith("/post 8011001"), sent[-1])
 api.stump_board_lora(K)
 api.stump_board_lora_item(K, "568944")
+check("one question at a time: the notice waits for the list", sent[-1] == "/board" and view()["notices"] == {"568944": "queued"}, (sent[-1], view()["notices"]))
+c.desk.items[(K, "board")]["sent"] -= 400; c.desk.turn()
+check("...no answer in 45 s: its turn", sent[-1] == "/board 568944" and view()["notices"] == {"568944": "asking"}, (sent[-1], view()["notices"]))
+c.desk.items[(K, "notice:568944")]["sent"] -= 400
 for k in ("list", "post"):
     sess.board_asked[k] = (sess.board_asked[k][0], time.time() - 400)        # 6+ min ago: late
 sess.board_asked["items"]["568944"] = time.time() - 400
-check("after 2 min the tab says 'no answer yet'", view()["state"] == "no_answer" and view()["post"]["state"] == "no_answer")
+check("no answer: the tab says so, the last list stays", view()["ask"] == "no_answer" and view()["notices"] == {"568944": "no_answer"}
+      and view()["post"]["state"] == "no_answer", view())
 before = len(room())
 sess.on_mesh_content("#568944 8011001\n6000" + "10" * 250)                 # the notice's answer first
 sess.on_mesh_content("\u2713 #568944")                                       # then the post's
@@ -97,21 +105,21 @@ check("late, out of order: the notice's text is the notice's", v["items"].get("5
 check("...the ✓ is the post's", v["post"].get("state") == "ok" and v["post"].get("id") == "568944", v["post"])
 check("...the titles are the list's", v["state"] == "ok" and [p["id"] for p in v["posts"]] == ["568944", "482193"], v)
 check("...and nothing of it lands in the room", len(room()) == before, room()[before:])
-check("...nothing left waiting", sess.board_pending is None and view()["items_waiting"] == [])
+check("...nothing left waiting", sess.board_pending is None and view()["notices"] == {} and view()["ask"] == "ok", view())
 
 # The list arriving while a notice is awaited, and starting with that notice: still the list.
-api.stump_board_lora(K)
+api.stump_board_lora(K); c.desk.items[(K, "board")]["sent"] -= 50
 api.stump_board_lora_item(K, "900001")
 sess.on_mesh_content("#900001 Pain frais\n#482193 Marché samedi")
 check("the list first, though it starts with an awaited notice: the list",
-      [p["id"] for p in view()["posts"]] == ["900001", "482193"] and "900001" in view()["items_waiting"], view())
+      [p["id"] for p in view()["posts"]] == ["900001", "482193"] and "900001" in view()["notices"], view())
 sess.on_mesh_content("#900001 Pain frais\nDès 7 h.")
 check("...then the notice's own answer: the notice", view()["items"].get("900001", {}).get("body") == "Dès 7 h.")
 
 # The room's buttons wait while a /join or /rooms is on its way (Oct 24).
 st = lambda: json.loads(api.stump_view(K))
-api.stump_command(K, "/rooms")
-check("/rooms sent: refreshing", st()["refreshing"] is True)
+api.stump_refresh_rooms(K); n = len(sent); api.stump_refresh_rooms(K)
+check("/rooms sent once: refreshing", sent[-1] == "/rooms" and len(sent) == n and st()["refreshing"] is True)
 sess.on_mesh_content("#main ·3 General\n#lora-mesh ·1 LoRa")
 check("...its answer in: not any more", st()["refreshing"] is False)
 api.stump_join(K, "main")

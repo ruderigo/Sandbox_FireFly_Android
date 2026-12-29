@@ -486,7 +486,11 @@ def stump_view(key, room=None, on_wifi=None):
     node["threads"] = c.store.dm_threads(c.same_stump(key))     # over LoRa and Wi-Fi alike
     node["reach"] = c.stump_reach(key, _flag(on_wifi))          # billboard, files: where from, or why not
     node["lora_key"] = next((k for k in c.same_stump(key) if k.startswith("mesh:")), None)
-    node["who"] = sess.who_view()       # {"state": idle|asking|ok|no_answer, "at", "people": [[nick, room, away]], "all"}
+    # {"state": idle|queued|asking|slow|no_answer|ok, "at", "people": [[nick, room, away]], "all", "more"}
+    node["who"] = sess.who_view()
+    node["rooms_ask"] = sess.part_state("rooms") if key.startswith("mesh:") else "ok"
+    node["rooms_at"] = sess.parts["rooms"]["at"]
+    node["sync"] = sess.sync_view()                 # opening it over LoRa: what has come, what hasn't
     node.update(sess.busy_state())                  # a /join or /rooms on its way: the buttons wait
     node["bots"] = sorted(getattr(sess, "bots", ()) | set().union(*[getattr(c.sessions.get(k), "bots", set())
                                                                     for k in c.same_stump(key)]))
@@ -554,6 +558,11 @@ def stump_command(key, line):
     _need().session(key).command(line)
 
 
+def stump_refresh_rooms(key):
+    """The rooms again; over LoRa its turn may have to come (stump_view's "rooms_ask")."""
+    _need().session(key).refresh_rooms()
+
+
 def stump_add_address(text):
     """A Stump by its address (scanned from its QR code, or typed): into the Stumps list.
     -> {"key", "new"} or {"error"}."""
@@ -614,6 +623,12 @@ def stump_verify(key, again=False):
     v["transport"] = sess.pipe.kind
     v["key"] = key
     return _j(v)
+
+
+def stump_opening(key):
+    """Entering over Wi-Fi: {"done", "stumps"}; the screen asks until it's done, 30 s at most."""
+    c = _need()
+    return _j(c.session(c.resolve(key)).opening())
 
 
 def stump_dm_thread(key, nick):
@@ -886,20 +901,23 @@ def stump_board_lora_post(key, title, body=""):
 
 
 def stump_board_lora_view(key):
-    """What the billboard over LoRa has said so far: {"state": idle|waiting|ok|empty|off,
-    "posts": [{"id", "title"}], "items": {id: {"title", "body"} | {"gone"}}, "item", "post"}."""
+    """What the billboard over LoRa has said so far: {"state": idle|ok|empty|off, "at", "posts":
+    [{"id", "title"}], "items": {id: {"title", "body"} | {"gone"}}, "item", "post"}; and how the
+    questions go: "ask" for the list, "notices" {id: …}: queued|asking|slow|no_answer|ok|idle."""
     c = _need()
     sess = c.session(_lora_key(c, key))
-    b = dict(sess.board_lora)
-    asked, now = sess.board_asked, time.time()
-    pend = sess.board_pending
-    b["waiting_s"] = int(now - pend[2]) if pend else None
-    # No answer yet after 2 min: said, though a later answer is still taken when it comes.
-    if asked["list"] and now - asked["list"][1] > sess.BOARD_WAIT_S and b.get("state") == "waiting":
-        b["state"] = "no_answer"
+    b, now = dict(sess.board_lora), time.time()
+    asked, said = sess.board_asked, sess.parts["board"]
+    b["ask"] = c.desk.view(sess.key, "board")
+    b["notices"] = sess.notices_asked()
+    # What the last /sync said of it: how many, the newest; and whether our list is still the one there.
+    b["count"], b["newest"] = (said["data"] or {}).get("count"), (said["data"] or {}).get("title")
+    b["fresh"] = b.pop("hash", None) == said["hash"] and bool(said["hash"])
+    b["news"] = bool(b["count"]) and not b["fresh"]
+    if b["count"] == 0 and b["state"] != "off" and not b["fresh"]:          # nothing on it: nothing to ask for
+        b.update(state="empty", posts=[], fresh=True, at=said["at"])
     if asked["post"] and now - asked["post"][1] > sess.BOARD_WAIT_S:
         b["post"] = {"state": "no_answer", "title": asked["post"][0]}
-    b["items_waiting"] = sorted(asked["items"])
     return _j(b)
 
 

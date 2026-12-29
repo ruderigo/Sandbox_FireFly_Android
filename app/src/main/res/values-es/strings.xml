@@ -216,8 +216,6 @@
     <string name="voice_recording">● %1$s s / 15 s · desliza a la izquierda para cancelar</string>
     <string name="voice_release">Suelta para enviar</string>
     <string name="voice_unsupported">Nota de voz (formato aún no compatible)</string>
-    <string name="who_asking">Preguntando al Tronco… por LoRa puede tardar un minuto.</string>
-    <string name="who_no_answer">El Tronco no responde. Inténtalo de nuevo.</string>
     <string name="who_nobody">No hay nadie más en este Tronco.</string>
     <string name="who_nobody_room">No hay nadie más en %1$s.</string>
     <string name="who_as_of">A las %1$s</string>
@@ -362,11 +360,9 @@
     <string name="stump_offline">%1$s está fuera de línea</string>
     <string name="stump_online">Responde</string>
     <string name="stump_not_answering">No responde</string>
-    <string name="board_lora_asking">Preguntando al Tronco por LoRa…</string>
     <string name="board_lora_no_answer">Aún no hay respuesta por LoRa. Inténtalo de nuevo en un momento.</string>
     <string name="board_lora_gone">Este anuncio ya no está (¿caducado?).</string>
     <string name="board_post_lora">Publicar por LoRa</string>
-    <string name="rooms_refreshing">actualizando…</string>
     <string name="radio_retuning">Guardado · ajustando el RNode…</string>
     <string name="radio_confirmed">El RNode confirmó %1$s MHz</string>
     <string name="radio_saved_no_rnode">Guardado · ningún RNode conectado: se aplica cuando haya uno</string>
@@ -483,4 +479,19 @@
     <string name="voice_send_rest">%1$s llegaron · toca para enviar el resto</string>
     <string name="voice_none_lora">Este Tronco no acepta notas de voz por LoRa (ajuste del admin).</string>
     <string name="who_more">+%1$d sin mostrar</string>
+    <!-- How a question to a Stump over LoRa goes (asking.py) -->
+    <string name="ask_idle">Aún sin cargar</string>
+    <string name="ask_queued">En cola…</string>
+    <string name="ask_asking">Preguntando al Tronco…</string>
+    <string name="ask_slow">Seguimos intentando, la radio va lenta</string>
+    <string name="ask_no_answer">Sin respuesta</string>
+    <string name="sync_line">Sincronizando: %1$s</string>
+    <string name="sync_people">personas</string>
+    <string name="sync_rooms">salas</string>
+    <string name="sync_board">tablón</string>
+    <string name="board_count">Anuncios: %1$d. El más nuevo: %2$s</string>
+    <string name="opening_title">Abriendo %1$s</string>
+    <string name="opening_starting">Este Tronco acaba de arrancar y está encontrando a los demás. 30 s como máximo.</string>
+    <string name="opening_lists">Cargando personas y salas…</string>
+    <string name="opening_enter">Entrar ahora</string>
 </resources>

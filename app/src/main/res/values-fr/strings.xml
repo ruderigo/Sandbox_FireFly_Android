@@ -216,8 +216,6 @@
     <string name="voice_recording">● %1$s s / 15 s · glisser à gauche pour annuler</string>
     <string name="voice_release">Relâcher pour envoyer</string>
     <string name="voice_unsupported">Note vocale (format pas encore pris en charge)</string>
-    <string name="who_asking">Question envoyée à la Bûche… par LoRa, ça peut prendre une minute.</string>
-    <string name="who_no_answer">Pas de réponse de la Bûche. Réessayez.</string>
     <string name="who_nobody">Personne d\'autre sur cette Bûche.</string>
     <string name="who_nobody_room">Personne d\'autre dans %1$s.</string>
     <string name="who_as_of">À %1$s</string>
@@ -362,11 +360,9 @@
     <string name="stump_offline">%1$s est hors ligne</string>
     <string name="stump_online">Répond</string>
     <string name="stump_not_answering">Ne répond pas</string>
-    <string name="board_lora_asking">Question à la Bûche en LoRa…</string>
     <string name="board_lora_no_answer">Pas encore de réponse en LoRa. Réessayez dans un moment.</string>
     <string name="board_lora_gone">Cette annonce n\'est plus là (expirée ?).</string>
     <string name="board_post_lora">Publier en LoRa</string>
-    <string name="rooms_refreshing">actualisation…</string>
     <string name="radio_retuning">Enregistré · réglage du RNode…</string>
     <string name="radio_confirmed">Le RNode a confirmé %1$s MHz</string>
     <string name="radio_saved_no_rnode">Enregistré · aucun RNode connecté : appliqué dès qu\'il y en a un</string>
@@ -483,4 +479,19 @@
     <string name="voice_send_rest">%1$s arrivés · touchez pour envoyer le reste</string>
     <string name="voice_none_lora">Cette Bûche ne prend pas de notes vocales par LoRa (réglage de l\'admin).</string>
     <string name="who_more">+%1$d non affichés</string>
+    <!-- How a question to a Stump over LoRa goes (asking.py) -->
+    <string name="ask_idle">Pas encore chargé</string>
+    <string name="ask_queued">En file d\'attente…</string>
+    <string name="ask_asking">On demande à la Bûche…</string>
+    <string name="ask_slow">On essaie toujours, la radio est lente</string>
+    <string name="ask_no_answer">Pas de réponse</string>
+    <string name="sync_line">Synchronisation : %1$s</string>
+    <string name="sync_people">personnes</string>
+    <string name="sync_rooms">salons</string>
+    <string name="sync_board">babillard</string>
+    <string name="board_count">Annonces : %1$d. La plus récente : %2$s</string>
+    <string name="opening_title">Ouverture de %1$s</string>
+    <string name="opening_starting">Cette Bûche vient de démarrer et rencontre les autres. 30 s au plus.</string>
+    <string name="opening_lists">Chargement des personnes et des salons…</string>
+    <string name="opening_enter">Entrer maintenant</string>
 </resources>

@@ -222,15 +222,60 @@ check("someone blocked at the Stump: dropped, no notification", wait(lambda: pes
 Newcomers.BURST = 5; c.newcomers._tokens = 5.0; asked["LaBuche"].clear(); events.clear()
 crowd = [Person(f"g{i}") for i in range(9)]
 for p in crowd: p.write("hi")
-wait(lambda: len(asked["LaBuche"]) >= 5); time.sleep(0.5)
-check("a crowd of strangers: five questions, not nine", len(asked["LaBuche"]) == 5, asked["LaBuche"])
+wait(lambda: asked["LaBuche"]); time.sleep(0.5)
+check("a crowd of strangers: one question at a time", len(asked["LaBuche"]) == 1, asked["LaBuche"])
+c.desk.HOLD_S = 0; wait(lambda: len(asked["LaBuche"]) >= 5); time.sleep(0.8)
+check("...five in all, not nine", len(asked["LaBuche"]) == 5, asked["LaBuche"])
 check("...the others are in Chats, told", len(told("message")) == 4, len(told("message")))
 
-asked["LaBuche"].clear(); labuche.who = dict(labuche.who, state="idle")
-api.stump_ask_people(K1); labuche.who["at"] -= 40; api.stump_ask_people(K1)
-check("who's here: a second tap while it waits sends nothing", asked["LaBuche"] == ["/people"], asked["LaBuche"])
-labuche.who["at"] -= 60; api.stump_ask_people(K1)
-check("...after no answer, it does", len(asked["LaBuche"]) == 2, asked["LaBuche"])
+# ================================================================ the Stump's label in their announce
+from firefly.newcomers import label_text
+Newcomers.BURST = 1000; c.newcomers._tokens = 1000.0; c.desk.HOLD_OTHERS_S = 0
+stump_id = RNS.Identity(); L3 = e2e.addr_for(stump_id.get_public_key().hex()); K3 = "mesh:" + L3
+c.store.upsert_stump_node(K3, "mesh", L3, name="macOS", last_seen=time.time(), release="1.0.0-beta.163", nick="RodRod")
+mac = c.session(K3); asked["macOS"] = []; mac.pipe.send = lambda line, control=False: asked["macOS"].append(line)
+RNS.Identity.remember(None, bytes.fromhex(L3), stump_id.get_public_key(), None)
+def labelled(nick, says=None, by=stump_id, at=None, stump=L3, extra=(), of=None):
+    """Someone whose announce carries a label: `says` the name it was signed for, `by` whose key."""
+    p = Person(nick, announced=False); at = int(time.time()) if at is None else at
+    text = label_text(says or nick, (of or p).addr, at) if isinstance(at, int) else b""
+    p.data = umsgpack.packb([nick.encode(), None, [], [bytes.fromhex(stump), at, by.sign(text), *extra]])
+    p.announce(); return p
+def quiet():
+    events.clear()
+    for a in asked.values(): a.clear()
+def nobody(): time.sleep(0.4); return not any(asked.values())
+quiet(); gil = labelled("Gil"); gil.write("I'm at macOS")
+check("a label signed by their Stump: in its conversation at once", dms(K3, "Gil") == ["I'm at macOS"], (dms(K3, "Gil"), chats()))
+check("...nothing asked, never in Chats, told once as the Stump's", nobody() and gil.addr not in chats()
+      and [(e["nick"], e["node"]) for e in told("stump_dm")] == [("Gil", K3)] and not told("message"), (asked, events))
+check("...our answer is sealed for them, cut for a browser", mac._held_key("Gil")["addr"] == gil.addr and mac._held_key("Gil")["kind"] == "page"
+      and c._takes_one_packet(gil.addr))
+quiet(); hugo = labelled("hugo", extra=("later",)); hugo.write(*cut[0])
+check("...a voice note in pieces too, and a label with more in it", [m["reason"] for m in json.loads(api.stump_dm_thread(K3, "hugo"))] == ["1/3"] and hugo.addr not in chats())
+quiet(); ivy = labelled("ivy"); api.peer_opened(ivy.addr)
+check("...opening their chat leads there", who(ivy)["state"] == "stump" and who(ivy)["node"] == K3 and nobody(), (who(ivy), asked))
+quiet(); jo2 = Person("jo2", announced=False); at = int(time.time())
+jo2.data = umsgpack.packb([b"jo2", None, [], [bytes.fromhex(L3), at, stump_id.sign(label_text("jo2", jo2.addr, at))]])
+jo2.write("before my announce"); jo2.announce()
+check("...a message that came before the announce goes there after it", wait(lambda: dms(K3, "jo2") == ["before my announce"])
+      and jo2.addr not in chats() and nobody(), (dms(K3, "jo2"), asked))
+fakes = {"signed by someone else": labelled("ken", by=RNS.Identity()), "signed for another name": labelled("lou", says="Gil"),
+         "signed for another address": labelled("mia", of=gil), "two days old": labelled("nia", at=int(time.time()) - 2 * 86400),
+         "of a Stump we never heard": labelled("oz", stump="cd" * 16), "that makes no sense": labelled("pia", at=b"soon")}
+for why, p in fakes.items():
+    quiet(); p.write("let me in")
+    check(f"a label {why}: in Chats, and the Stumps are asked", wait(lambda: any(asked.values())) and chat(p) == ["let me in"]
+          and not dms(K3, p.nick), (asked, chat(p)))
+quiet(); gil2 = labelled("Gil"); gil2.write("new browser")
+check("a label for a name we know, with another key: the Stump is asked, nothing taken", wait(lambda: any(asked.values()))
+      and mac._held_key("Gil")["addr"] == gil.addr and "new browser" not in dms(K3, "Gil"), asked)
+
+asked["LaBuche"].clear(); c.desk.cancel(K1)
+api.stump_ask_people(K1); c.desk.items[(K1, "people")]["sent"] -= 40; api.stump_ask_people(K1)
+check("who's here: a second tap while it waits sends nothing", asked["LaBuche"].count("/people") == 1, asked["LaBuche"])
+c.desk.items[(K1, "people")]["sent"] -= 60; api.stump_ask_people(K1)
+check("...after no answer, it does", asked["LaBuche"].count("/people") == 2, asked["LaBuche"])
 
 print("ALL NEWCOMERS TESTS PASSED" if fails == 0 else f"{fails} NEWCOMERS TEST(S) FAILED")
 sys.stdout.flush(); os._exit(1 if fails else 0)

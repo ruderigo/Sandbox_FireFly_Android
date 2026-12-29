@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS stump_keys (   -- a person's sealing key at a Stump (
     kind      TEXT,                       -- where their address is: page (one packet at a time) | app
     PRIMARY KEY (node, nick)
 );
+CREATE TABLE IF NOT EXISTS stump_parts ( -- what a Stump last told us over LoRa: shown at once on opening it
+    node      TEXT NOT NULL,              -- the Stump's entry key
+    part      TEXT NOT NULL,              -- people | rooms | board (what /sync says of it) | notices (the list asked for)
+    hash      TEXT,                       -- the Stump's own hash of it (beta.163): what /sync compares
+    at        REAL NOT NULL,              -- when it was so
+    data      TEXT NOT NULL,
+    PRIMARY KEY (node, part)
+);
 CREATE TABLE IF NOT EXISTS voice_pieces ( -- a voice note coming in numbered pieces over LoRa (Stump beta.158)
     peer      TEXT NOT NULL,              -- who signed it: their address ("?" after it: not checked)
     note      INTEGER NOT NULL,           -- the note's number, the same in all its pieces
@@ -313,6 +321,7 @@ class Store:
             self.db.execute("DELETE FROM stump_lines WHERE node=?", (key,))
             self.db.execute("UPDATE voice_pieces SET bits=NULL WHERE dm_id IN (SELECT id FROM stump_dms WHERE node=?)", (key,))
             self.db.execute("DELETE FROM stump_dms WHERE node=?", (key,))
+            self.db.execute("DELETE FROM stump_parts WHERE node=?", (key,))
             self.db.execute("DELETE FROM stump_nodes WHERE key=?", (key,))
             if address and key.startswith("mesh:"):
                 self.db.execute("DELETE FROM messages WHERE peer=?", (address,))
@@ -416,6 +425,20 @@ class Store:
         row = self.stump_key(node, nick)
         if row and kind and row["kind"] != kind:
             self._write("UPDATE stump_keys SET kind=? WHERE node=? AND nick=?", (kind, node, nick.lower()))
+
+    def keep_part(self, node, part, hash, at, data):
+        self._write("INSERT OR REPLACE INTO stump_parts(node, part, hash, at, data) VALUES (?,?,?,?,?)",
+                    (node, part, hash, at, json.dumps(data, ensure_ascii=False)))
+
+    def parts(self, node):
+        """-> {part: {hash, at, data}}: what this Stump last told us over LoRa."""
+        out = {}
+        for r in self._read("SELECT part, hash, at, data FROM stump_parts WHERE node=?", (node,)):
+            try:
+                out[r["part"]] = {"hash": r["hash"], "at": r["at"], "data": json.loads(r["data"])}
+            except ValueError:
+                pass
+        return out
 
     def last_signal(self, peer):
         """RSSI/SNR of the last packet received from this peer over a radio, if any."""

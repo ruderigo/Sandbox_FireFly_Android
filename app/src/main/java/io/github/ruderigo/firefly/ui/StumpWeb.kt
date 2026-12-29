@@ -46,6 +46,7 @@ import org.json.JSONObject
 
 const val TITLE_MAX = 80
 const val BODY_MAX = 600
+private const val BOARD_OLD_S = 600       // over LoRa, a list older than this is asked for again on opening the tab
 const val BOARD_REFRESH_COOLDOWN_MS = 8000L     // pull-to-refresh on the billboard: at most once per this, so it can't spam the air
 
 /** "ok" | "off" | "unreachable" | "error" | "" (not loaded yet). */
@@ -515,11 +516,19 @@ fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
     val state = b.optString("state", "idle")
     val posts = b.optJSONArray("posts")?.objects() ?: emptyList()
     val items = b.optJSONObject("items") ?: JSONObject()
-    val asking = state == "waiting"
+    val ask = b.optString("ask", "idle")            // how the question for the list goes: the last list stays meanwhile
+    val asking = askWaits(ask)
     val post = b.optJSONObject("post") ?: JSONObject()
     val posting = post.optString("state") == "waiting"
-    val waitingFor = b.optJSONArray("items_waiting")?.strings()?.toSet() ?: emptySet()     // notices asked, not answered yet
-    LaunchedEffect(loraKey) { if (state == "idle") Engine.fire("stump_board_lora", loraKey, "") }     // first look
+    val notices = b.optJSONObject("notices") ?: JSONObject()                // notices asked for, and how it goes
+    val at = b.optDouble("at", 0.0)
+    // Opening the tab asks for the list, unless the one we have is still the one there (the last
+    // /sync said so), or is a few minutes old.
+    LaunchedEffect(loraKey, b.has("ask")) {
+        val old = System.currentTimeMillis() / 1000.0 - at > BOARD_OLD_S
+        if (b.has("ask") && !asking && state != "off" && !b.optBoolean("fresh") && (old || b.optBoolean("news")))
+            Engine.fire("stump_board_lora", loraKey, "")
+    }
     // A notice just posted: the list again, with it.
     LaunchedEffect(post.optString("state"), post.optString("id")) {
         if (post.optString("state") == "ok") { title = ""; body = ""; Engine.fire("stump_board_lora", loraKey, query.trim()) }
@@ -538,24 +547,33 @@ fun ColumnScope.LoraBoardPane(loraKey: String, b: JSONObject) {
     }) {
       LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         item { SearchRow(query, { query = it }, stringResource(R.string.board_search_hint)) { ask() } }
+        if (state != "off") item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                AskLine(ask.takeIf { it != "idle" || state == "idle" } ?: "ok")
+                // The billboard has changed since this list: what the Stump said of it on opening.
+                if (b.optBoolean("news")) Text(stringResource(R.string.board_count, b.optInt("count"), b.optString("newest")),
+                    modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+                if (at > 0) Text(stringResource(R.string.who_as_of, clock(at)), modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
+            }
+        }
         when (state) {
-            "idle", "waiting" -> if (posts.isEmpty()) item { Empty(stringResource(R.string.board_lora_asking)) }
-            "no_answer" -> item { Empty(stringResource(R.string.board_lora_no_answer)) }
             "empty" -> item { Empty(stringResource(R.string.board_empty)) }
             "off" -> item { Empty(stringResource(R.string.board_off)) }
         }
-        if (state == "ok" || (asking && posts.isNotEmpty())) items(posts, key = { it.optString("id") }) { p ->
+        if (state == "ok") items(posts, key = { it.optString("id") }) { p ->
             val id = p.optString("id")
             val notice = items.optJSONObject(id)
             Column(Modifier.fillMaxWidth().clickable {
-                    open = if (open == id) null else id
-                    // its text, asked once (not again while that answer is on its way)
-                    if (open == id && notice == null && !waitingFor.contains(id)) Engine.fire("stump_board_lora_item", loraKey, id)
+                    // (a tap on one without an answer asks again)
+                    open = if (open == id && notices.optString(id) != "no_answer") null else id
+                    // its text, asked once (the engine sends nothing while that answer is on its way)
+                    if (open == id && notice == null) Engine.fire("stump_board_lora_item", loraKey, id)
                 }.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(p.optString("title"), style = MaterialTheme.typography.titleSmall)
                 if (open == id) {
                     val text = when {
-                        notice == null -> stringResource(R.string.board_lora_asking)
+                        notice == null -> askText(notices.optString(id, "asking")) ?: "…"
                         notice.optBoolean("gone") -> stringResource(R.string.board_lora_gone)
                         else -> notice.optString("body").ifBlank { "—" }
                     }

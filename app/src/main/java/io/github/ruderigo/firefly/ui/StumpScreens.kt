@@ -306,7 +306,7 @@ fun NodeScreen(openedAs: String, back: () -> Unit, go: (Route) -> Unit) {
         // and files over LoRa, or switched off) stays in place, dimmed, and can't be opened.
         val iconTabs = listOf(
             Triple("dm", R.drawable.ic_tab_envelope to R.drawable.ic_tab_envelope_new, unread > 0),
-            Triple("board", R.drawable.ic_tab_board to R.drawable.ic_tab_board_new, false),
+            Triple("board", R.drawable.ic_tab_board to R.drawable.ic_tab_board_new, webKey == null && loraBoard.optBoolean("news")),
             Triple("files", R.drawable.ic_tab_files to R.drawable.ic_tab_files_new, false))
         val offered = mapOf("dm" to true,
             // the billboard over Wi-Fi, or over LoRa (/board); still loading counts as offered
@@ -470,10 +470,16 @@ private fun ColumnScope.RoomPane(key: String, view: JSONObject, mesh: Boolean, p
                     else -> Amber.Muted
                 }))
         }
-        Text(stringResource(if (refreshing) R.string.rooms_refreshing else R.string.list_rooms),
+        // Over LoRa it says how the question goes; locked until it's answered, or won't be.
+        val asked = view.optString("rooms_ask", "ok")
+        Text(when {
+                refreshing -> askText(asked).takeIf { askWaits(asked) } ?: stringResource(R.string.ask_asking)
+                mesh && asked == "no_answer" -> stringResource(R.string.ask_no_answer) + "  ·  " + stringResource(R.string.verify_gate_retry)
+                else -> stringResource(R.string.list_rooms)
+            },
             modifier = Modifier.clip(Small).clickable(enabled = !refreshing) {
                 pressedRoomsAt = System.currentTimeMillis()
-                Engine.fire("stump_command", key, "/rooms")
+                Engine.fire("stump_refresh_rooms", key)
             }.padding(horizontal = 8.dp, vertical = 5.dp),
             style = MaterialTheme.typography.labelMedium.copy(color = if (refreshing) Amber.Dim else Amber.Ember))
     }
@@ -481,6 +487,24 @@ private fun ColumnScope.RoomPane(key: String, view: JSONObject, mesh: Boolean, p
     val lines = view.optJSONArray("lines")?.objects() ?: emptyList()
     val list = rememberLazyListState()
     LaunchedEffect(lines.size) { if (lines.isNotEmpty()) list.scrollToItem(lines.lastIndex) }
+    // Opening it over LoRa: the chat is there at once, and one line says what's still coming.
+    if (mesh) view.optJSONObject("sync")?.let { sync ->
+        val st = sync.optString("state")
+        val parts = listOf("people" to R.string.sync_people, "rooms" to R.string.sync_rooms, "board" to R.string.sync_board)
+            .map { (id, name) -> stringResource(name) + if (sync.optBoolean(id)) " ✓" else if (st == "no_answer") "" else "…" }
+        val line = stringResource(R.string.sync_line, parts.joinToString(", "))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AskLine(st, Modifier.weight(1f), when (st) {
+                "asking" -> line
+                "slow" -> line + "  ·  " + stringResource(R.string.ask_slow)
+                "no_answer" -> stringResource(R.string.ask_no_answer) + "  ·  " + parts.joinToString(", ")
+                else -> stringResource(R.string.ask_queued) + "  " + line
+            })
+            if (st == "no_answer") Text(stringResource(R.string.verify_gate_retry), modifier = Modifier.clip(Small)
+                .clickable { Engine.fire("stump_refresh_rooms", key) }.padding(6.dp),
+                style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+        }
+    }
     // Entering after a while (Nov 21): which room the Stump has us in is checked first; a
     // moment's spinner rather than the room we last saw (it ends with the answer, or soon).
     if (view.optBoolean("checking_room")) {
@@ -600,28 +624,29 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.message_someone), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 // Locked while the question waits for its answer: a second one would only slow the radio.
-                val asking = who.optString("state") == "asking"
-                if (mesh) Text(stringResource(R.string.who_is_here), modifier = Modifier.clip(Small)
+                val asking = askWaits(who.optString("state"))
+                if (mesh) Text(stringResource(if (who.optString("state") == "no_answer") R.string.verify_gate_retry else R.string.who_is_here),
+                    modifier = Modifier.clip(Small)
                     .clickable(enabled = !asking) { Engine.fire("stump_ask_people", key) }.padding(6.dp),
                     style = MaterialTheme.typography.labelMedium.copy(color = if (asking) Amber.Dim else Amber.Ember))
             }
         }
-        // Over LoRa the list is asked for: say what came back, even when it's nobody.
+        // Over LoRa the list is asked for: how the question goes, and the last list we have, with its time.
         val whoState = who.optString("state")
-        if (mesh && whoState != "idle" && whoState != "") item {
+        val whoAt = who.optDouble("at", 0.0)
+        if (mesh && whoState != "") item {
             val away = view.optJSONArray("rooms")?.objects().orEmpty()
                 .filter { it.optString("name") != myRoom && it.optInt("count") > 0 }
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text(when {
-                    whoState == "asking" -> stringResource(R.string.who_asking)
-                    whoState == "no_answer" -> stringResource(R.string.who_no_answer)
+                AskLine(whoState, Modifier.padding(bottom = 4.dp))
+                if (whoAt > 0) Text(when {
                     whereabouts.keys.none { it != me } -> if (who.optBoolean("all")) stringResource(R.string.who_nobody)
                         else stringResource(R.string.who_nobody_room, "#$myRoom")
-                    else -> stringResource(R.string.who_as_of, clock(who.optDouble("at"))) +
+                    else -> stringResource(R.string.who_as_of, clock(whoAt)) +
                         (who.optInt("more").takeIf { it > 0 }?.let { "  ·  " + stringResource(R.string.who_more, it) } ?: "")
                 }, style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
                 // A Stump that can't list the other rooms' people over LoRa: how many there are.
-                if (whoState == "ok" && !who.optBoolean("all") && away.isNotEmpty())
+                if (whoAt > 0 && !who.optBoolean("all") && away.isNotEmpty())
                     Text(stringResource(R.string.who_elsewhere, away.joinToString(", ") { "#${it.optString("name")} (${it.optInt("count")})" }),
                         modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = Amber.Muted))
             }
@@ -791,10 +816,11 @@ private fun E2eIcon(s: JSONObject, onTrust: suspend (String) -> Unit) {
         title = { Text("$glyph  $title", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
+                if (reason == "queued" || reason == "slow") AskLine(reason, Modifier.padding(bottom = 8.dp))
                 Text(stringResource(when (state) {
                     "locked" -> if (plain) R.string.e2e_plain_back else R.string.e2e_locked
                     "waiting" -> when (reason) {
-                        "asking" -> R.string.e2e_waiting_lora
+                        "asking", "queued", "slow" -> R.string.e2e_waiting_lora
                         "no_answer" -> R.string.e2e_no_answer
                         else -> R.string.e2e_waiting
                     }
@@ -874,6 +900,7 @@ private fun VerifyGate(key: String, name: String, mesh: Boolean, onEnter: () -> 
     var detail by remember(key) { mutableStateOf("") }
     var attempt by remember(key) { mutableIntStateOf(0) }
     var elapsed by remember(key) { mutableIntStateOf(0) }
+    var others by remember(key) { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }     // whom the Stump is meeting
     LaunchedEffect(key, attempt) {
         val started = System.currentTimeMillis()
         var again = true                    // entering, or Try again: ask anew; then only read
@@ -884,6 +911,17 @@ private fun VerifyGate(key: String, name: String, mesh: Boolean, onEnter: () -> 
             elapsed = ((System.currentTimeMillis() - started) / 1000).toInt()
             if (st == "ok" || st == "not_needed") {
                 if (state != null) { state = "ok"; delay(600) }        // seen: "Verified ✓"
+                // On Wi-Fi, a short loading screen: the Stump itself may be starting, and the first lists
+                // come with the chat. Never over LoRa: someone in the woods writes at once.
+                val since = System.currentTimeMillis()
+                while (!mesh) {
+                    val o = Engine.obj("stump_opening", key)
+                    if (o.optBoolean("done", true)) break
+                    others = o.optJSONArray("stumps")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONArray(it) } }
+                        ?.map { it.optString(0) to it.optBoolean(1) } ?: emptyList()
+                    if (System.currentTimeMillis() - since > 400) state = "opening"     // (not a flash of it)
+                    delay(500)
+                }
                 onEnter(); return@LaunchedEffect
             }
             state = st
@@ -896,10 +934,18 @@ private fun VerifyGate(key: String, name: String, mesh: Boolean, onEnter: () -> 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onBack, containerColor = Amber.Panel, shape = Large,
         properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
-        title = { Text(stringResource(R.string.verify_gate_title, name), style = MaterialTheme.typography.titleMedium) },
+        title = { Text(stringResource(if (st == "opening") R.string.opening_title else R.string.verify_gate_title, name),
+            style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
                 when (st) {
+                    "opening" -> {
+                        AskLine("asking", text = stringResource(if (others.isEmpty()) R.string.opening_lists else R.string.opening_starting))
+                        others.forEach { (stump, there) ->
+                            Text((if (there) "✓ " else "⏳ ") + stump, modifier = Modifier.padding(top = 6.dp),
+                                style = MaterialTheme.typography.bodyMedium.copy(color = if (there) Amber.Ember else Amber.Muted))
+                        }
+                    }
                     "ok" -> Text(stringResource(R.string.verify_gate_ok),
                         style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Ember))
                     "failed" -> {
@@ -924,6 +970,8 @@ private fun VerifyGate(key: String, name: String, mesh: Boolean, onEnter: () -> 
             }
         },
         confirmButton = {
+            if (st == "opening") Text(stringResource(R.string.opening_enter), modifier = Modifier.clip(Small)
+                .clickable { onEnter() }.padding(10.dp), style = MaterialTheme.typography.labelLarge.copy(color = Amber.Ember))
             if (st == "failed") Row {
                 Text(stringResource(R.string.verify_gate_enter_anyway), modifier = Modifier.clip(Small)
                     .clickable { onEnter() }.padding(10.dp), style = MaterialTheme.typography.labelLarge.copy(color = Amber.Muted))
