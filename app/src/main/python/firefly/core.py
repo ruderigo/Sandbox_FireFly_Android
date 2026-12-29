@@ -29,6 +29,7 @@ from . import e2e, stump, ztext
 from .radio import RadioManager
 from .settings import Paths, Settings
 from .store import Store
+from .newcomers import Newcomers, unknown_source
 from .stump_session import (MeshPipe, StumpSession, UrllibHttp, WifiPipe, mesh_key, normalize_base, voice_label,
                             wifi_key)
 
@@ -105,6 +106,8 @@ class Core:
         self.met_this_run = stump.RecentSet()   # Stumps whose own beacon we've heard since starting
         self._relocate_lock = threading.Lock()
         self._lanes = {}                        # (address, voice?) -> what waits to go straight to them (_direct)
+        self._filing = threading.RLock()        # which conversation a message goes in: one at a time (before _pieces_lock)
+        self.newcomers = Newcomers(self)
         self._pieces_lock = threading.Lock()    # voice notes coming in pieces: one piece at a time
         self._relocate_tried = stump.Recent()   # key -> when we last asked where it went
         self.extra_ifaces = []      # AutoInterface / TCP interfaces we attached
@@ -157,6 +160,10 @@ class Core:
         self.local = self.router.register_delivery_identity(self.identity, display_name=s["display_name"])
         for p in self.store.stump_people():         # their messages can be checked from the start
             self.know_person(p["addr"], p["pub"])
+        try:
+            self.file_known_people()
+        except Exception as e:
+            RNS.log(f"moving conversations to their Stump failed: {e}", RNS.LOG_WARNING)
         self._stamp_in_background()
         self.router.register_delivery_callback(self._on_message)
         for b in self.store.blocked():
@@ -1210,10 +1217,12 @@ class Core:
 
     def _file_direct(self, peer, lxm, content, audio):
         """A message from the own address of someone we know at a Stump goes in that conversation,
-        unless we last wrote with them in Chats. -> True if it's filed (or a repeat)."""
+        unless we last wrote with them in Chats. (Someone in a browser is only at the Stump.)
+        -> True if it's filed (or a repeat)."""
         p = self.store.person_at(peer)
-        if p is None or self.store.last_message_at(peer) > p["at"]:
+        if p is None or not self.in_browser(peer, p) and self.store.last_message_at(peer) > p["at"]:
             return False
+        p["nick"] = self.nick_of(p, peer)
         keys, ts = self.same_stump(p["node"]), lxm.timestamp or time.time()
         content = content or (voice_label(*audio) if audio else "")
         if self.stump_blocks(p["node"], p["nick"]) or self.store.has_dm(keys, p["nick"], content, ts):
@@ -1229,12 +1238,16 @@ class Core:
         p = self.store.person_at(peer) if verified else None
         if p is not None and self.stump_blocks(p["node"], p["nick"]):
             return
-        if p is not None and self.store.last_message_at(peer) > p["at"]:
+        if p is not None and not self.in_browser(peer, p) and self.store.last_message_at(peer) > p["at"]:
             p = None
         if p is None:
             if not verified:
                 RNS.Transport.request_path(lxm.source_hash)
             self.store.upsert_peer(peer, "lxmf", heard=True)
+            if verified:
+                self.newcomers.wrote(peer, None)
+        else:
+            p["nick"] = self.nick_of(p, peer)
         self.take_piece(peer, piece, lxm.timestamp or time.time(), person=p, verified=verified,
                         method=_method_name(lxm.method), rssi=getattr(lxm, "rssi", None), snr=getattr(lxm, "snr", None))
 
@@ -1272,8 +1285,46 @@ class Core:
             self.emit({"type": "stump_dm", "node": at["node"], "nick": at["nick"], "text": body,
                        "node_name": (self.store.stump_node(at["node"]) or {}).get("name")})
         elif not got["dm_id"]:
-            self.emit({"type": "message", "peer": peer, "name": (self.store.peer(peer) or {}).get("name"), "text": "",
-                       "audio": True})
+            self._notify_chat(peer, "", body, True)
+
+    def _notify_chat(self, peer, text, label=None, audio=False, **unchecked):
+        """A message in Chats: its notification, or later as what it turns out to be (Newcomers)."""
+        n = {"type": "message", "peer": peer, "name": (self.store.peer(peer) or {}).get("name"), "text": text, "audio": audio}
+        if not self.newcomers.wrote(peer, dict(n, label=label), **unchecked):
+            self.emit(n)
+
+    def in_browser(self, peer, p):
+        """Is this person's address a browser's? Then they're only there, at their Stump."""
+        return p.get("kind") == "page" or self._takes_one_packet(peer)
+
+    def nick_of(self, p, peer):
+        """Their nick as they write it: keys are kept in lower case."""
+        name = (self.store.peer(peer) or {}).get("name") or ""
+        return name + p["nick"][len(name):] if name and p["nick"].islower() and \
+            p["nick"].split("@")[0] == name.lower() else p["nick"]
+
+    def file_known_people(self, peer=None):
+        """Messages still in Chats (from before 29 Dec) with people in a browser we know at a Stump:
+        each in its conversation. `peer`: only this one."""
+        for r in self.store.stump_people():
+            if (peer is None or r["addr"] == peer) and self.in_browser(r["addr"], r):
+                self.to_stump(r["addr"], r["node"], self.nick_of(r, r["addr"]))
+
+    def to_stump(self, peer, node, nick):
+        """This address is `nick`, at that Stump, by its signed word: what they wrote us in Chats goes
+        in the Stump's conversation. For someone in an app too, unless we have answered them in
+        Chats: that conversation is between the two of you."""
+        with self._filing, self._pieces_lock:
+            if self.stump_blocks(node, nick):
+                self.store.drop_received(peer)          # blocked there: dropped, as any message of theirs
+                return 0
+            p = self.store.person_at(peer)
+            if p and p["at"]:
+                node, nick = p["node"], p["nick"]       # the conversation there is, as it's written
+            if not self._takes_one_packet(peer) and self.store.has_written_to(peer):
+                return 0
+            keys = self.same_stump(node)
+            return self.store.messages_to_dms(peer, [node] + [k for k in keys if k != node], nick, lambda a: voice_label(*a))
 
     def _takes_one_packet(self, peer_hex):
         """An address announced as [name, None, []], as a Stump does for someone in a browser: no
@@ -1357,13 +1408,20 @@ class Core:
         verified = bool(getattr(lxm, "signature_validated", False))
         piece = None if self.is_stump(peer) else e2e.sound_of(lxm.fields).get("piece")
         if piece:
-            return self._on_piece(peer, lxm, piece, verified)
+            with self._filing:
+                return self._on_piece(peer, lxm, piece, verified)
+        if self.is_stump(peer) or mesh_key(peer) in self.sessions:
+            return self._file_message(peer, lxm, lxm_hash, content, audio, attachments, verified)
+        with self._filing:
+            self._file_message(peer, lxm, lxm_hash, content, audio, attachments, verified)
+
+    def _file_message(self, peer, lxm, lxm_hash, content, audio, attachments, verified):
         if verified and not attachments and not self.is_stump(peer) and self._file_direct(peer, lxm, content, audio):
             return
         if not verified:
             RNS.Transport.request_path(lxm.source_hash)
         self.store.upsert_peer(peer, "lxmf", heard=True)
-        self.store.add_message(peer, False, content, "received", ts=lxm.timestamp or time.time(),
+        msg_id = self.store.add_message(peer, False, content, "received", ts=lxm.timestamp or time.time(),
                                title=lxm.title_as_string() if lxm.title else "",
                                method=_method_name(lxm.method), lxm_hash=lxm_hash,
                                rssi=getattr(lxm, "rssi", None), snr=getattr(lxm, "snr", None),
@@ -1373,9 +1431,9 @@ class Core:
             self.open_stump_mesh(peer).on_mesh_content(content, audio=audio, verified=verified,
                                                        title=lxm.title_as_string() if lxm.title else None)
         else:
-            peer_row = self.store.peer(peer) or {}
-            self.emit({"type": "message", "peer": peer, "name": peer_row.get("name"), "text": content,
-                       "audio": bool(audio)})
+            late = not verified and not attachments and unknown_source(lxm)     # its writer's key isn't here yet
+            self._notify_chat(peer, content, voice_label(*audio) if audio else None, bool(audio),
+                              **({"msg_id": msg_id, "lxm": lxm} if late else {}))
 
     def _text_of(self, lxm):
         """A message's text: unpacked first when it came packed (ztext.py). Bytes that aren't
@@ -1709,6 +1767,7 @@ class Core:
                 self.router.cancel_outbound(lxm.message_id)
             except Exception as e:
                 RNS.log(f"Could not cancel a message being sent: {e}", RNS.LOG_WARNING)
+        self.newcomers.forget(peer_hex)
         self.store.delete_conversation(peer_hex)
 
     def hide_stump(self, key):

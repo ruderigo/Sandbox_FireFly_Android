@@ -401,6 +401,9 @@
     <string name="address_ok">OK</string>
     <string name="chat_is_stump">Cette adresse est une Bûche : ses salons et messages sont dans Bûches.</string>
     <string name="chat_open_stump">Ouvrir dans Bûches</string>
+    <string name="chat_who_asking">On demande à %1$s qui c\'est… Vous pourrez écrire dès sa réponse.</string>
+    <string name="chat_who_short">On demande à la Bûche qui c\'est…</string>
+    <string name="chat_who_changed">À %1$s, ce nom a maintenant une autre clé. Ouvrez cette conversation et comparez le code avant de répondre.</string>
     <string name="paper_read">Message papier lu : il est dans la discussion.</string>
     <string name="paper_duplicate">Ce message papier a déjà été lu.</string>
     <string name="paper_not_for_you">Ce message papier est pour quelqu’un d’autre : seul son destinataire peut le lire.</string>

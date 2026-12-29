@@ -15,11 +15,27 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.12-beta.162** (sandbox, for Stump 1.0.0.b.162; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.13-beta.162** (sandbox, for Stump 1.0.0.b.162; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.13-beta.162: a private message from someone at a Stump is at the Stump, not in Chats
+
+- **Someone at a Stump writes to you first over LoRa:** their message went in Chats,
+  as from a peer, and the Stump's conversation stayed empty. Now FireFly asks the
+  Stump who has that name. When its signed answer gives the same address, the
+  message goes in the Stump's conversation, with its notification.
+- **Meanwhile** the message can be read in Chats, which says that the Stump is being
+  asked. Nothing can be written there until it's known, or until no answer comes.
+- **The name alone is never enough.** Someone who takes another's name stays in
+  Chats. A known name with a new key stays there until you take the key.
+- **A real peer** stays in Chats, and nobody is asked. So does an app user you have
+  already answered in Chats.
+- **What was already in Chats** from people in a browser at a Stump moves to its
+  conversation when the app starts.
+- **"Who's here"** is locked while the question waits for its answer.
 
 ### 0.8.12-beta.162: each Stump says whether it takes voice notes over LoRa
 

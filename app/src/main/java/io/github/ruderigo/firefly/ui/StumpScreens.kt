@@ -599,9 +599,11 @@ private fun ColumnScope.PrivatePane(key: String, view: JSONObject, threads: List
         item {
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.message_someone), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                // Locked while the question waits for its answer: a second one would only slow the radio.
+                val asking = who.optString("state") == "asking"
                 if (mesh) Text(stringResource(R.string.who_is_here), modifier = Modifier.clip(Small)
-                    .clickable { Engine.fire("stump_ask_people", key) }.padding(6.dp),
-                    style = MaterialTheme.typography.labelMedium.copy(color = Amber.Ember))
+                    .clickable(enabled = !asking) { Engine.fire("stump_ask_people", key) }.padding(6.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(color = if (asking) Amber.Dim else Amber.Ember))
             }
         }
         // Over LoRa the list is asked for: say what came back, even when it's nobody.

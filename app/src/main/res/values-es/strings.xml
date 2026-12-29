@@ -401,6 +401,9 @@
     <string name="address_ok">OK</string>
     <string name="chat_is_stump">Esta dirección es un Tronco: sus salas y mensajes están en Troncos.</string>
     <string name="chat_open_stump">Abrir en Troncos</string>
+    <string name="chat_who_asking">Preguntando a %1$s quién es… Podrás escribir cuando responda.</string>
+    <string name="chat_who_short">Preguntando al Tronco quién es…</string>
+    <string name="chat_who_changed">En %1$s, este nombre tiene ahora otra clave. Abre esa conversación y compara el código antes de responder.</string>
     <string name="paper_read">Mensaje en papel leído: está en la conversación.</string>
     <string name="paper_duplicate">Este mensaje en papel ya se leyó.</string>
     <string name="paper_not_for_you">Este mensaje en papel es para otra persona: solo su destinatario puede leerlo.</string>

@@ -931,10 +931,11 @@ class StumpSession:
     WHO_WAIT_S = 90
 
     def ask_people(self):
-        """Who's on this Stump, asked by hand over LoRa (Wi-Fi polls bring it). /names lists our
+        """Who's on this Stump, asked by hand over LoRa (Wi-Fi polls bring it). Once: a second tap while
+        the first question waits for its answer sends nothing (29 Dec). /names lists our
         own room only, and over LoRa we're in #lora-mesh while browsers are in #main. /people lists
         every room; a Stump that doesn't know it: /names, then /rooms for how many are elsewhere."""
-        if self.who["state"] == "asking" and time.time() - self.who["at"] < 10:
+        if self.who_view()["state"] == "asking":
             return
         self.who = dict(self.who, state="asking", at=time.time())
         release = (self.store.stump_node(self.key) or {}).get("release") or ""
@@ -1182,6 +1183,8 @@ class StumpSession:
             return "changed"
         self.store.set_key_kind(held["node"], nick, where)
         self.core.know_person(addr, pub)
+        if where == "page" or self.core._takes_one_packet(addr):
+            self.core.to_stump(addr, self.key, nick)    # in a browser: what they wrote us belongs here
         return state
 
     def _where(self, person):
@@ -1216,7 +1219,7 @@ class StumpSession:
                       and not (sending and a["state"] != "none")):
                 return a
             a = {"nick": nick, "state": "asking", "at": time.time(), "new": (a or {}).get("new"), "said": None,
-                 "came": threading.Event(), "after": []}
+                 "came": threading.Event(), "after": [], "settled": threading.Event()}
             self.key_asked[nick.lower()] = a
         threading.Thread(target=self._ask_key, args=(a,), daemon=True, name="stump-who-is").start()
         return a
@@ -1268,9 +1271,30 @@ class StumpSession:
         with self.lock:
             a["state"], a["at"] = state, time.time()
             waiting, a["after"] = a["after"], []
+        a["settled"].set()
         for go in waiting:
             go()
         self.store.version += 1             # (kept in memory only: the screen is told here)
+
+    def who_has(self, nick, wait):
+        """The address of whoever has this name at this Stump, by its own word. Waits for the
+        answer: not from the screen's thread. -> (known | changed | none | no_answer, address or None)."""
+        if self.pipe.kind == WIFI:
+            st = self.ensure_peer_key(nick)
+            if st["state"] == "changed":
+                return "changed", e2e.addr_for(st["new_pub"])
+            held = self._held_key(nick) if st["state"] == "locked" else None
+            return ("known", held["addr"]) if held else ("no_answer" if st["state"] == "waiting" else "none", None)
+        if not self._can_ask_key(nick):
+            return "none", None
+        a = self.ask_key(nick, older=60)
+        a["settled"].wait(wait)
+        new, held = self._new_key(nick), self._held_key(nick)
+        if new:
+            return "changed", e2e.addr_for(new)
+        if a["state"] == "known" and held:
+            return "known", held["addr"]
+        return ("none" if a["state"] == "none" else "no_answer"), None
 
     def _new_key(self, nick):
         """A key the Stump gives for them over LoRa that isn't the one we trust, until it's taken."""

@@ -107,6 +107,7 @@ fun ChatsScreen(go: (Route) -> Unit) {
                         Text((if (c.optInt("outgoing") == 1) stateGlyph(c.optString("state")) + " " else "") +
                             (if (!c.isNull("audio_mode")) "▶ " + stringResource(R.string.voice_note) else c.optString("content")),
                             style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (c.optString("who") == "asking") Text(stringResource(R.string.chat_who_short), style = MaterialTheme.typography.labelSmall)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(clock(c.optDouble("ts")), style = MaterialTheme.typography.labelSmall)
@@ -180,6 +181,13 @@ fun ConversationScreen(peer: String, back: () -> Unit, go: (Route) -> Unit = {})
     // This address turned out to be a Stump's (its beacon came in): it belongs in Stumps.
     val stumpKey = engineData("", peer) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Engine.call("peer_stump", peer) } }
     val msgs = engineData(emptyList<JSONObject>(), peer) { Engine.arr("messages", peer).objects() }
+    // Are they at a Stump? While it's being asked nothing is written here: their conversation is there.
+    val who = engineData(JSONObject(), peer) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Engine.obj("peer_who", peer) } }
+    val whoState = who.optString("state")
+    LaunchedEffect(peer) { Engine.fire("peer_opened", peer) }
+    LaunchedEffect(whoState) {
+        if (whoState == "stump") MainActivity.pendingRoute.value = Route.Dm(who.optString("node"), who.optString("nick"))
+    }
     val ctx = LocalContext.current
     LaunchedEffect(msgs.size) {
         Engine.fire("mark_read", peer)
@@ -219,7 +227,16 @@ fun ConversationScreen(peer: String, back: () -> Unit, go: (Route) -> Unit = {})
             items(msgs, key = { it.optLong("id") }) { m -> MessageRow(m) }
         }
         val scope = rememberCoroutineScope()
-        Composer(stringResource(R.string.message_hint), counter = { PacketCounter(it) },
+        if (whoState == "asking" || whoState == "changed") Column(Modifier.fillMaxWidth().background(Amber.Sidebar)
+            .navigationBarsPadding().padding(12.dp)) {
+            val at = who.optString("stump").takeIf { it.isNotBlank() && it != "null" } ?: "Stump"
+            Text(stringResource(if (whoState == "asking") R.string.chat_who_asking else R.string.chat_who_changed, at),
+                style = MaterialTheme.typography.bodyMedium.copy(color = Amber.Muted))
+            if (whoState == "changed") {
+                Spacer(Modifier.height(8.dp))
+                Button(stringResource(R.string.chat_open_stump)) { go(Route.Dm(who.optString("node"), who.optString("nick"))) }
+            }
+        } else Composer(stringResource(R.string.message_hint), counter = { PacketCounter(it) },
             onVoice = { rec ->
                 scope.launch(Dispatchers.Default) {
                     // The engine picks the codec for this person (Automatic: Opus off LoRa).

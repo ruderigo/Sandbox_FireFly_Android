@@ -89,12 +89,25 @@ def conversations():
     rows = c.store.conversations()
     for r in rows:
         r["hops"] = c.hops(r["peer"])
+        r["who"] = (c.newcomers.asked.get(r["peer"]) or {}).get("state") or ""      # "asking": are they at a Stump?
     return _j(rows)
+
+
+def peer_who(peer_hex):
+    """Is this person at a Stump? -> JSON {state: asking | stump (their conversation is there) |
+    changed (their key isn't the one we trust) | "", node, nick, stump}."""
+    return _j(_need().newcomers.view(str(peer_hex).lower()))
+
+
+def peer_opened(peer_hex):
+    """A chat was opened: if the address looks like a browser's, its Stump is asked who it is."""
+    _need().newcomers.opened(str(peer_hex).lower())
 
 
 def peers():
     c = _need()
-    rows = [p for p in c.store.peers("lxmf") if not p["stump"]]
+    pages = c.store.page_addresses()            # (people in a browser at a Stump: listed there)
+    rows = [p for p in c.store.peers("lxmf") if not p["stump"] and p["hash"] not in pages]
     for r in rows:
         r["hops"] = c.hops(r["hash"])
     return _j(rows)

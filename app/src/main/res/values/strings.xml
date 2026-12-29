@@ -401,6 +401,9 @@
     <string name="address_ok">OK</string>
     <string name="chat_is_stump">This address is a Stump: its rooms and messages are in Stumps.</string>
     <string name="chat_open_stump">Open in Stumps</string>
+    <string name="chat_who_asking">Asking %1$s who this is… You can write once it answers.</string>
+    <string name="chat_who_short">Asking the Stump who this is…</string>
+    <string name="chat_who_changed">At %1$s, this name now has another key. Open that conversation and compare the code before you answer.</string>
     <string name="paper_read">Paper message read: it\'s in the conversation.</string>
     <string name="paper_duplicate">This paper message was already read.</string>
     <string name="paper_not_for_you">This paper message is for someone else: only its recipient can read it.</string>

@@ -510,16 +510,63 @@ class Store:
         return bool(rows) and rows[0]["sealed"] == 0
 
     def stump_people(self):
-        return self._read("SELECT node, nick, pub, addr FROM stump_keys")
+        return self._read("SELECT node, nick, pub, addr, kind FROM stump_keys")
 
     def person_at(self, addr):
         """The Stump conversation of the person with this LXMF address: where we last wrote with
-        them. -> {node, nick, pub, at (0: no message there yet)} or None."""
-        rows = self._read("SELECT k.node, k.nick AS low, k.pub, d.nick, d.ts AS at FROM stump_keys k LEFT JOIN stump_dms d"
+        them. -> {node, nick, pub, kind (page | app | None), at (0: no message there yet)} or None."""
+        rows = self._read("SELECT k.node, k.nick AS low, k.pub, k.kind, d.nick, d.ts AS at FROM stump_keys k LEFT JOIN stump_dms d"
                           " ON d.id = (SELECT id FROM stump_dms x WHERE x.node=k.node AND LOWER(x.nick)=k.nick"
                           " ORDER BY ts DESC LIMIT 1) WHERE k.addr=? ORDER BY COALESCE(d.ts, 0) DESC, k.first_ts DESC LIMIT 1", (addr,))
         return {"node": rows[0]["node"], "nick": rows[0]["nick"] or rows[0]["low"], "pub": rows[0]["pub"],
-                "at": rows[0]["at"] or 0} if rows else None
+                "kind": rows[0]["kind"], "at": rows[0]["at"] or 0} if rows else None
+
+    def stump_address(self, addr):
+        return bool(self._read("SELECT 1 FROM stump_keys WHERE addr=? LIMIT 1", (addr,)))
+
+    def page_addresses(self):
+        """The addresses of people in a browser at a Stump: they're reached there, not in Chats."""
+        return {r["addr"] for r in self._read("SELECT addr FROM stump_keys WHERE kind='page'")}
+
+    def set_verified(self, msg_id):
+        self._write("UPDATE messages SET verified=1 WHERE id=?", (msg_id,))
+
+    def drop_received(self, peer):
+        self._write("DELETE FROM messages WHERE peer=? AND outgoing=0 AND verified=1", (peer,))
+
+    def has_written_to(self, peer):
+        return bool(self._read("SELECT 1 FROM messages WHERE peer=? AND outgoing=1 LIMIT 1", (peer,)))
+
+    def messages_to_dms(self, peer, node, nick, label):
+        """What's in Chats with this address goes in the Stump's conversation with that person, each
+        message in its place. Not one whose signature wasn't checked, nor one with a file. `label`:
+        (audio) -> what a voice note is called. -> how many."""
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM messages WHERE peer=? AND (outgoing=1 OR verified=1)"
+                                   " AND attachments IS NULL ORDER BY ts, id", (peer,)).fetchall()
+            for m in rows:
+                audio = (m["audio_mode"], bytes(m["audio"] or b"")) if m["audio_mode"] is not None else None
+                body, state, reason = "\n".join(x for x in (m["title"], m["content"]) if x), m["state"], m["reason"]
+                part = self.db.execute("SELECT note, n, COUNT(*) AS have FROM voice_pieces WHERE msg_id=? AND bits IS NOT NULL"
+                                       " GROUP BY peer, note", (m["id"],)).fetchone()
+                if part:                        # a voice note still coming in pieces
+                    state, reason = "receiving", f"{part['have']}/{part['n']}"
+                elif audio:
+                    body = label(audio)
+                if m["outgoing"]:
+                    state = {"delivered": "delivered", "stored": "sent", "failed": "failed"}.get(state, "unconfirmed")
+                elif self.has_dm(node, nick, body, m["ts"]):
+                    self.db.execute("DELETE FROM messages WHERE id=?", (m["id"],))
+                    continue
+                dm_id = self.add_dm(node if isinstance(node, str) else node[0], nick, bool(m["outgoing"]), body, state,
+                                    unread=bool(m["unread"]), ts=m["ts"], audio=audio, sealed=1)
+                if reason:
+                    self.update_dm(dm_id, reason=reason)
+                self.db.execute("UPDATE voice_pieces SET dm_id=?, msg_id=NULL WHERE msg_id=?", (dm_id, m["id"]))
+                self.db.execute("DELETE FROM messages WHERE id=?", (m["id"],))
+            if rows:
+                self._write("UPDATE peers SET last_heard=last_heard WHERE hash=?", (peer,))      # (commits, tells the screen)
+            return len(rows)
 
     def last_message_at(self, peer):
         """When we last wrote with them in Chats. A message whose signature didn't check out says
@@ -632,8 +679,9 @@ class Store:
             SELECT d.nick, d.body, d.ts, d.outgoing, d.state,
                    (SELECT COUNT(*) FROM stump_dms u WHERE u.node IN ({q}) AND u.nick=d.nick AND u.unread=1) AS unread
             FROM stump_dms d
-            WHERE d.node IN ({q}) AND d.id = (SELECT MAX(id) FROM stump_dms x WHERE x.node IN ({q}) AND x.nick=d.nick)
-            ORDER BY d.id DESC""", (*nodes, *nodes, *nodes))
+            WHERE d.node IN ({q}) AND d.id = (SELECT id FROM stump_dms x WHERE x.node IN ({q}) AND x.nick=d.nick
+                                              ORDER BY ts DESC, id DESC LIMIT 1)
+            ORDER BY d.ts DESC, d.id DESC""", (*nodes, *nodes, *nodes))
 
     def delete_dm_thread(self, node, nick):
         """The whole private conversation with `nick` on this Stump (every entry of it)."""

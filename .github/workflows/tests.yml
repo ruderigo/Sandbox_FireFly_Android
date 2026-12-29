@@ -96,6 +96,10 @@ jobs:
         timeout-minutes: 3
         run: bash engine-tests/ci_run.sh run_key_lora.py
 
+      - name: Someone new writes first — at their Stump, not in Chats
+        timeout-minutes: 4
+        run: bash engine-tests/ci_run.sh run_newcomers.py
+
       - name: Private messages when answers, packets and power are lost
         timeout-minutes: 4
         run: bash engine-tests/ci_run.sh run_delivery.py
