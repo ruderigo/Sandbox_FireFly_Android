@@ -279,6 +279,7 @@
     <string name="update_offline">Can\'t reach GitHub. This needs internet (not a Stump\'s Wi-Fi alone).</string>
     <string name="update_limit">GitHub was asked too often from this network. Try again in a while.</string>
     <string name="update_bad_file">The download didn\'t match the release. Try again.</string>
+    <string name="update_not_ours">Not installed: this file isn\'t FireFly, or it\'s signed with another key. Don\'t open it.</string>
     <string name="update_betas">Beta builds</string>
     <string name="update_betas_help">On: the newest test build. Off: stable releases only. FireFly asks GitHub only when you tap Check for updates.</string>
     <string name="update_on_node">FireFly %1$s is on this Stump</string>
@@ -535,6 +536,7 @@
     <string name="said_name_taken">the name %1$s is someone else\'s on this Stump: choose another in Settings</string>
     <string name="said_stump_forged_quiet">this Stump\'s signature doesn\'t check out: it isn\'t the Stump it claims to be, so FireFly didn\'t introduce itself</string>
     <string name="said_stump_forged">this Stump\'s signature doesn\'t check out: it isn\'t the Stump it claims to be</string>
+    <string name="said_stump_older">this Stump greets like an older version than it did before, so FireFly didn\'t introduce itself</string>
     <string name="said_other_stump_looking">another Stump answers at this address now: looking for this one</string>
     <string name="said_other_stump">another Stump answers at this address now (%1$s)</string>
     <string name="said_stump_silent">the Stump didn\'t answer</string>
@@ -561,6 +563,7 @@
     <string name="said_net_timeout">no answer (timed out)</string>
     <string name="said_net_no_name">can\'t find that name</string>
     <string name="said_net_cleartext">plain HTTP refused by the phone</string>
+    <string name="said_net_too_long">the answer is too long: not read</string>
     <string name="said_sync_idle">idle</string>
     <string name="said_sync_finding">finding node</string>
     <string name="said_sync_connecting">connecting</string>

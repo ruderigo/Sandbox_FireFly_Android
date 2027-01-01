@@ -27,7 +27,8 @@ import java.security.MessageDigest
  * Two channels: stable (ruderigo/FireFly-Android) and beta (the sandbox's pre-releases).
  * What a check found is remembered ([available]), for the dot on the Settings tab and so the
  * Update button is still there after a restart. The APK is checked against the SHA-256 GitHub
- * lists for it; Android itself refuses one not signed with this app's key.
+ * lists for it, and must be FireFly signed with this app's key ([ApkCheck]); Android checks that
+ * again. The app a Stump carries goes the same way ([checkedCopy]).
  */
 object Updater {
     const val STABLE = "ruderigo/FireFly-Android"
@@ -55,7 +56,8 @@ object Updater {
         object UpToDate : State()
         data class Downloading(val done: Long, val total: Long) : State()
         data class Ready(val file: File) : State()
-        /** why: "offline" (no answer from GitHub), "limit" (asked too often), "sum" (the file doesn't match), or its text. */
+        /** why: "offline" (no answer from GitHub), "limit" (asked too often), "sum" (the file doesn't match),
+         *  "not_ours" (not FireFly, or another key), or its text. */
         data class Failed(val why: String) : State()
     }
 
@@ -179,12 +181,28 @@ object Updater {
                 if (r.sha256 != null && !hex.equals(r.sha256, ignoreCase = true)) {
                     part.delete(); State.Failed("sum")
                 } else {
-                    out.delete(); part.renameTo(out); State.Ready(out)
+                    out.delete(); part.renameTo(out)
+                    if (ApkCheck.of(app, out) == ApkCheck.Result.OTHER) { out.delete(); State.Failed("not_ours") }
+                    else State.Ready(out)
                 }
             } catch (e: Exception) {
                 part.delete(); State.Failed("offline")
             }
         }
+    }
+
+    /**
+     * The app a Stump carries, saved at [from]: a copy of it in FireFly's own storage, checked there to
+     * be FireFly signed with this app's key. That copy is the one to [install], not the saved file,
+     * which others can change. -> null when it isn't ours. Throws when [from] can't be read.
+     */
+    fun checkedCopy(ctx: Context, from: Uri): File? {
+        val out = File(File(ctx.cacheDir, "updates").apply { mkdirs() }, "from-a-stump.apk")
+        (ctx.contentResolver.openInputStream(from) ?: throw java.io.IOException("nothing there"))
+            .use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+        if (ApkCheck.of(ctx, out) == ApkCheck.Result.OURS) return out
+        out.delete()
+        return null
     }
 
     /** Android's installer, once the user has allowed FireFly to install apps (asked once:

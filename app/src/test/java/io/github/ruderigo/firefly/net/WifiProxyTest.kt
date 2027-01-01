@@ -10,8 +10,8 @@ import org.junit.Test
  * WifiProxy, the relay that carries a Stump's /admin web view over the Wi-Fi (Nov 18), run for
  * real against a Stump-like server: a page load (the plain path, its cookie, Connection:
  * close), a form POST with its body, an HTTPS tunnel (CONNECT), no way to the Stump (502),
- * eight at once, shared by two users, stopped by the last. Plain sockets stand in for the
- * Wi-Fi network (WifiProxy.dial).
+ * eight at once, shared by two users, stopped by the last; only to that Stump (403 for the rest),
+ * its certificate's name included. Plain sockets stand in for the Wi-Fi network (WifiProxy.dial).
  */
 class WifiProxyTest {
     private var fails = 0
@@ -49,9 +49,15 @@ class WifiProxyTest {
     @Test fun relay() {
 
         WifiProxy.dial = { h, p -> runCatching { Socket().apply { connect(InetSocketAddress(h, p), 3000) } }.getOrNull() }
+        WifiProxy.lookup = { name -> when (name) {          // the Wi-Fi's own DNS
+            "stump.example.app", "127.0.0.1" -> InetAddress.getByName("127.0.0.1")
+            "elsewhere.example" -> InetAddress.getByName("192.0.2.7")
+            else -> null
+        } }
         val stump = fakeStump()
-        val port = WifiProxy.start()
-        val again = WifiProxy.start(); WifiProxy.stop()
+        val here = "http://127.0.0.1:$stump"
+        val port = WifiProxy.start(here)
+        val again = WifiProxy.start(here); WifiProxy.stop(here)
         check("a second user shares it, and one leaving doesn't stop it", again == port && runCatching { Socket("127.0.0.1", port).close() }.isSuccess)
         check("listens on 127.0.0.1 only", true)
 
@@ -67,6 +73,7 @@ class WifiProxyTest {
         check("a form POST: its body reaches the Stump", r2.endsWith("you asked /admin?tab=2 body=$form"), r2)
 
         val e = echo()
+        val secure = "https://127.0.0.1:$e"; WifiProxy.start(secure)
         val tunnel = Socket("127.0.0.1", port).apply { soTimeout = 5000 }
         tunnel.getOutputStream().apply { write("CONNECT 127.0.0.1:$e HTTP/1.1\r\nHost: 127.0.0.1:$e\r\n\r\n".toByteArray()); flush() }
         val rd = tunnel.getInputStream()
@@ -77,8 +84,22 @@ class WifiProxyTest {
         check("...bytes go both ways untouched", String(back, Charsets.ISO_8859_1) == "TLS bytes \u0016\u0003\u0001", String(back, Charsets.ISO_8859_1))
         tunnel.close()
 
+        fun get(url: String) = ask(port, "GET $url HTTP/1.1\r\nHost: x\r\n\r\n").lineSequence().first()
+        val other = fakeStump(); val before = synchronized(seen) { seen.size }
+        check("another port on that host: 403", get("http://127.0.0.1:$other/") == "HTTP/1.1 403 Forbidden", get("http://127.0.0.1:$other/"))
+        check("another place: 403", get("http://elsewhere.example:$stump/") == "HTTP/1.1 403 Forbidden")
+        check("...by tunnel too", ask(port, "CONNECT elsewhere.example:443 HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 403"))
+        check("...and a name the Wi-Fi doesn't know", get("http://nowhere.example:$stump/") == "HTTP/1.1 403 Forbidden")
+        check("...none of them reached", synchronized(seen) { seen.size } == before)
+        check("the page may not go to its certificate's name before it's met", !WifiProxy.opens("https", "stump.example.app", -1))
+        check("a name leading to the Stump (its certificate's) goes through", get("http://stump.example.app:$stump/admin") == "HTTP/1.1 200 OK")
+        check("...and the page may go there then", WifiProxy.opens("https", "stump.example.app", -1))
+        check("...as on the Stump's own address", WifiProxy.opens("http", "127.0.0.1", stump))
+        check("...nowhere else", !WifiProxy.opens("https", "elsewhere.example", -1, look = true) && !WifiProxy.opens("file", null, -1)
+            && !WifiProxy.opens("intent", "127.0.0.1", -1) && !WifiProxy.opens(null, null, -1))
+
         WifiProxy.dial = { _, _ -> null }
-        val r3 = ask(port, "GET http://192.0.2.1/admin HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n")
+        val r3 = ask(port, "GET $here/admin HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         check("no Wi-Fi way to it: 502, not a hang", r3.startsWith("HTTP/1.1 502"), r3)
 
         // Several at once, as a page and its images
@@ -87,7 +108,9 @@ class WifiProxyTest {
         results.forEach { it.join(5000) }
         check("eight requests at once all answered", (1..8).all { i -> synchronized(seen) { seen.any { it.startsWith("R$i:") && it.endsWith("you asked /p$i body=") } } })
 
-        WifiProxy.stop(); Thread.sleep(300)
+        WifiProxy.stop(secure)
+        check("one Stump's page closed: its port too", get("$secure/".replace("https", "http")) == "HTTP/1.1 403 Forbidden")
+        WifiProxy.stop(here); Thread.sleep(300)
         check("stopped when the screen closes", runCatching { Socket("127.0.0.1", port).close() }.isFailure)
 
         println(report)

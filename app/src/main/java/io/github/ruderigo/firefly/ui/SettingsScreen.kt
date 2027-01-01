@@ -356,7 +356,8 @@ private fun UpdateRow() {
             is Updater.State.UpToDate -> stringResource(R.string.update_none)
             is Updater.State.Ready -> stringResource(R.string.update_ready)
             is Updater.State.Failed -> stringResource(when (st.why) {
-                "limit" -> R.string.update_limit; "sum" -> R.string.update_bad_file; else -> R.string.update_offline })
+                "limit" -> R.string.update_limit; "sum" -> R.string.update_bad_file
+                "not_ours" -> R.string.update_not_ours; else -> R.string.update_offline })
             else -> null
         }
         if (note != null) Text(note, modifier = Modifier.padding(top = 6.dp),

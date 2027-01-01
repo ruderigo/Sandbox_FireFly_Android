@@ -690,8 +690,8 @@ class Core:
         card or None. About a second; nothing at all off Wi-Fi."""
         from . import discovery
         try:
-            for c in discovery.ask(self.http, wait_ms=900):
-                if c.get("lxmf") == h and c.get("base") and discovery.hello_proof(self.http, c["base"], h):
+            for c in discovery.ask(self.http, wait_ms=900, every=True):
+                if c.get("lxmf") == h and c.get("base") and discovery.hello_proof(self.http, c["base"], h, store=self.store):
                     return c
         except Exception as e:
             RNS.log(f"Wi-Fi check for {h[:8]} failed: {e}", RNS.LOG_DEBUG)
@@ -1553,15 +1553,24 @@ class Core:
                 return None
             self._relocate_tried[key] = now
             from . import discovery
-            card = discovery.locate(self.http, lxmf, self.beacon_http.get(lxmf, ()))
+            card = discovery.locate(self.http, lxmf, self.beacon_http.get(lxmf, ()), self._proof_of(lxmf))
             if not card or not card["base"] or wifi_key(card["base"]) == key:
                 return None
             name = node.get("name") or card.get("name") or "the Stump"
             return self.move_wifi(key, card["base"], note=f"found {name} at its new address ({card['base']})")
 
-    def refresh_wifi(self, cards=None):
+    def _proof_of(self, lxmf):
+        """How a Stump that signs our code (beta.173) is told from one that only says it's that
+        one -> base -> bool, or None for a Stump that never did: greeted before anything is said."""
+        if not self.store.greets_with_code(lxmf):
+            return None
+        from . import discovery
+        return lambda base: discovery.hello_proof(self.http, base, lxmf, timeout_ms=8000, store=self.store)
+
+    def refresh_wifi(self, cards=None, proven=False):
         """Stumps we know that answer on this Wi-Fi: open them there (a Wi-Fi entry for
-        one we only knew over LoRa), or follow them to their new address. -> keys."""
+        one we only knew over LoRa), or follow them to their new address. -> keys.
+        `proven`: the cards come from locate(), checked there."""
         from . import discovery
         cards = discovery.ask(self.http) if cards is None else cards
         rows = self.store.stump_nodes()
@@ -1575,10 +1584,15 @@ class Core:
             if any(n["key"] == here for n in wifi):
                 self.session(here)
                 out.append(here)
-            elif wifi:
+                continue
+            lora = any(n["transport"] == "mesh" and n["address"] == lx for n in rows)
+            proof = None if proven or not (wifi or lora) else self._proof_of(lx)
+            if proof and not proof(c["base"]):
+                continue
+            if wifi:
                 out.append(self.move_wifi(wifi[0]["key"], c["base"],
                                           note=f"found {wifi[0].get('name') or c.get('name') or 'the Stump'} at its new address ({c['base']})").key)
-            elif any(n["transport"] == "mesh" and n["address"] == lx for n in rows):
+            elif lora:
                 sess = self.open_stump_wifi(c["base"])
                 self.store.upsert_stump_node(sess.key, "wifi", sess.pipe.address, lxmf=lx,
                                              name=c.get("name") or None)
@@ -1588,10 +1602,10 @@ class Core:
     def find_wifi(self, lxmf):
         """The Wi-Fi entry of the Stump with this identity, found now if need be. -> key or None."""
         from . import discovery
-        card = discovery.locate(self.http, lxmf, self.beacon_http.get(lxmf, ()))
+        card = discovery.locate(self.http, lxmf, self.beacon_http.get(lxmf, ()), self._proof_of(lxmf))
         if not card or not card["base"]:
             return None
-        keys = self.refresh_wifi([card])
+        keys = self.refresh_wifi([card], proven=True)
         return keys[0] if keys else None
 
     def radio_online(self):

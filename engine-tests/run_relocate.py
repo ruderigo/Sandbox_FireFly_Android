@@ -45,17 +45,19 @@ def wait(cond, secs=20):
 
 A_LX, B_LX, C_LX = "a1" * 16, "b2" * 16, "c3" * 16
 where = {"A": 47660}                                      # the laptop's port: "its address"
-def base(port): return f"http://127.0.0.1:{port}"
+HOST = {47661: "127.0.0.3", 47662: "127.0.0.1"}          # LaBuche, Shed; the laptop answers at .2, whatever its port
+def host(port): return HOST.get(port, "127.0.0.2")
+def base(port): return f"http://{host(port)}:{port}"
 def node(name, lx): return {"name": name, "lxmf": lx, "version": "1.0.0", "release": "1.0.0-beta.21",
                             "ap_ip": None, "chain": None, "features": ["chat"]}
 
 rrcA = FakeRRC(rns_verify); rrcA.node_lxmf = A_LX
 dirA = lambda: {"self": {}, "stumps": [{"name": "Shed", "lxmf": C_LX, "http": [base(47662) + "/"], "heard_s": 12}]}
-srvA = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA)
+srvA = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA, host="127.0.0.2")
 serve_udp("127.0.0.2", lambda: {"stump": 1, "name": "macOS", "lxmf": A_LX, "release": "1.0.0-beta.21",
                                 "http": [base(where["A"]) + "/"], "here": base(where["A"]) + "/"})
 rrcB = FakeRRC(rns_verify); rrcB.node_lxmf = B_LX
-serve_http(47661, rrcB, node=node("LaBuche", B_LX))
+serve_http(47661, rrcB, node=node("LaBuche", B_LX), host="127.0.0.3")
 serve_udp("127.0.0.3", {"stump": 1, "name": "LaBuche", "lxmf": B_LX, "release": "1.0.0-beta.21",
                         "http": [base(47661) + "/", "http://192.168.4.1/"], "here": ""})
 rrcC = FakeRRC(rns_verify); rrcC.node_lxmf = C_LX
@@ -95,7 +97,7 @@ check("a line there", wait(lambda: any(m["body"] == "before the move" for m in r
 
 srvA.shutdown(); srvA.server_close()                      # gone from .172 ...
 where["A"] = 47663
-srvA2 = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA)     # ... and at .176
+srvA2 = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA, host="127.0.0.2")     # ... and at .176
 k2 = "wifi:" + base(47663)
 check("it stops answering, FireFly asks where it went and follows it",
       wait(lambda: json.loads(api.stump_view(k1)).get("moved_to") == k2, 40),
@@ -105,14 +107,14 @@ check("one entry, at the new address", k2 in keys and k1 not in keys, keys)
 v = json.loads(api.stump_view(k2))
 bodies = [l["body"] for l in v["lines"]]
 check("its history came along", "before the move" in bodies, bodies[-6:])
-check("...with a note saying where it was found", any(b.startswith("found ") and "at its new address (http://127.0.0.1:47663)" in b for b in bodies), bodies[-4:])
+check("...with a note saying where it was found", any(b.startswith("found ") and f"at its new address ({base(47663)})" in b for b in bodies), bodies[-4:])
 check("...and nothing twice (what it had is carried over)", bodies.count("before the move") == 1, bodies)
 check("and it's online there", wait(lambda: json.loads(api.stump_view(k2)).get("online") == 1))
 
 # ---- a line sent while it moves again
 srvA2.shutdown(); srvA2.server_close()
 where["A"] = 47664
-srvA3 = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA)
+srvA3 = serve_http(where["A"], rrcA, node=node("macOS", A_LX), directory=dirA, host="127.0.0.2")
 c._relocate_tried.clear()
 api.stump_post(k2, "sent during the move")
 check("a line sent to the old address is carried to the new one",

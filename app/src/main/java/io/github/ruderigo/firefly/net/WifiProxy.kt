@@ -9,6 +9,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 /**
@@ -23,18 +25,28 @@ import kotlin.concurrent.thread
  *  - GET/POST http://host/path: sent on as "GET /path" (the Stump reads the path as given),
  *    with Connection: close; the Stump closes after every answer anyway.
  * Names are looked up on the Wi-Fi too (a Stump's own DNS answers its certificate's name).
+ *
+ * It goes to the Stump whose /admin is open ([start]) and nowhere else: 403 for the rest.
  */
 object WifiProxy {
     @Volatile private var server: ServerSocket? = null
-    @Volatile private var users = 0
+    private class Stump(val base: String, val host: String, val port: Int)
+    /** The Stumps whose /admin is open, one for each user of the proxy. */
+    private val stumps = CopyOnWriteArrayList<Stump>()
+    /** Names met that lead to one of them: its certificate's. */
+    private val names = ConcurrentHashMap.newKeySet<String>()
     /** The Wi-Fi network to send over (WifiHttp's: the one joined from the app, else the system's). */
     var network: () -> Network? = { WifiHttp.instance?.wifiNetwork() }
     /** How a connection to host:port is made: over [network] (tests: plain sockets). */
     var dial: (String, Int) -> Socket? = { host, port -> openOnWifi(host, port) }
 
-    /** Starts it (once for any number of users) -> its port on 127.0.0.1. */
-    @Synchronized fun start(): Int {
-        users++
+    /** Where a name leads on that Wi-Fi (tests: plain lookups). */
+    var lookup: (String) -> InetAddress? = { name -> network()?.let { n -> runCatching { n.getByName(name) }.getOrNull() } }
+
+    /** Starts it (once for any number of users), for the Stump at [base] -> its port on 127.0.0.1. */
+    @Synchronized fun start(base: String): Int {
+        val u = runCatching { URI(base) }.getOrNull()
+        stumps.add(Stump(base, u?.host?.lowercase().orEmpty(), u?.port?.takeIf { it > 0 } ?: 80))
         server?.let { return it.localPort }
         val s = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         server = s
@@ -47,10 +59,34 @@ object WifiProxy {
         return s.localPort
     }
 
-    /** One user done; the last one stops it. */
-    @Synchronized fun stop() {
-        users = maxOf(0, users - 1)
-        if (users == 0) { runCatching { server?.close() }; server = null }
+    /** One user done with the Stump at [base]; the last one stops it. */
+    @Synchronized fun stop(base: String) {
+        stumps.firstOrNull { it.base == base }?.let { stumps.remove(it) }
+        if (stumps.isEmpty()) { runCatching { server?.close() }; server = null; names.clear() }
+    }
+
+    /**
+     * Where to connect for host:port: the Stump's own address, at its port, 80 or 443; or that
+     * address for a name leading to it on this Wi-Fi (its certificate's) -> null for any other place.
+     */
+    private fun placeOf(host: String, port: Int): String? {
+        val h = host.removePrefix("[").removeSuffix("]").lowercase()
+        if (h.isEmpty()) return null
+        for (s in stumps) {
+            if (port != s.port && port != 80 && port != 443) continue
+            if (h == s.host) return h
+            val its = lookup(s.host) ?: continue
+            if (lookup(h) == its) { names.add(h); return its.hostAddress }
+        }
+        return null
+    }
+
+    /** May the admin page go there? On its Stump only. [look]: a name not met yet is looked up
+     *  on the Wi-Fi (not on the main thread). */
+    fun opens(scheme: String?, host: String?, port: Int, look: Boolean = false): Boolean {
+        val h = host?.lowercase() ?: return false
+        val web = when (scheme?.lowercase()) { "http" -> 80; "https" -> 443; else -> return false }
+        return stumps.any { it.host == h } || h in names || (look && placeOf(h, if (port > 0) port else web) != null)
     }
 
     private fun serve(client: Socket) {
@@ -66,7 +102,8 @@ object WifiProxy {
                 if (method.equals("CONNECT", true)) {
                     val host = target.substringBeforeLast(":")
                     val port = target.substringAfterLast(":").toIntOrNull() ?: 443
-                    val up = dial(host, port) ?: return reply(c.getOutputStream(), "502 Bad Gateway")
+                    val place = placeOf(host, port) ?: return reply(c.getOutputStream(), "403 Forbidden")
+                    val up = dial(place, port) ?: return reply(c.getOutputStream(), "502 Bad Gateway")
                     up.use {
                         c.getOutputStream().apply { write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray()); flush() }
                         pipeBoth(c, it, input)
@@ -77,7 +114,8 @@ object WifiProxy {
                 val host = uri.host ?: return reply(c.getOutputStream(), "400 Bad Request")
                 val port = if (uri.port > 0) uri.port else 80
                 val path = (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "")
-                val up = dial(host, port) ?: return reply(c.getOutputStream(), "502 Bad Gateway")
+                val place = placeOf(host, port) ?: return reply(c.getOutputStream(), "403 Forbidden")
+                val up = dial(place, port) ?: return reply(c.getOutputStream(), "502 Bad Gateway")
                 up.use {
                     val out = StringBuilder("$method $path $version\r\n")
                     lines.drop(1).filter { it.isNotEmpty() }

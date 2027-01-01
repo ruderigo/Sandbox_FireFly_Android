@@ -36,10 +36,12 @@ How good a link is ("bars", 0-3):
   LoRa       the SNR of the last packet heard from the node, and its hops
 """
 import json
+import re
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import greeting
 from .stump_web import _attr
 
 PROBE_TIMEOUT_MS = 1500
@@ -47,13 +49,16 @@ PORTS = (80, 8080)        # a Stump on a computer may serve on 8080 (CLIENT_QUIC
 SWEEP_TIMEOUT_MS = 700
 SWEEP_WORKERS = 48
 STEADY_SAMPLES = 5
+SMALL_MAX = 256 * 1024    # looking for Stumps, 48 places at a time: the most one answer may be
 
 
 def _get(http, url, timeout_ms):
     """-> (status, parsed JSON dict or None, elapsed ms)"""
     t = time.monotonic()
     try:
-        r = http.request("GET", url, "{}", None, timeout_ms)
+        small = getattr(http, "requestUpTo", None)
+        r = small("GET", url, "{}", None, timeout_ms, SMALL_MAX) if small else \
+            http.request("GET", url, "{}", None, timeout_ms)
         status = int(_attr(r, "status"))
         raw = _attr(r, "body")
         body = bytes(raw) if raw is not None else b""
@@ -69,25 +74,24 @@ def _get(http, url, timeout_ms):
     return status, data, ms
 
 
-def hello_proof(http, base, lxmf_hex, timeout_ms=1500):
+def hello_proof(http, base, lxmf_hex, timeout_ms=1500, store=None):
     """Is the Stump answering at `base` the one with this LXMF address, by its own signature?
-    GET /hello (Stump 1.0.0-beta.32+) hands out a nonce, the Stump's address and public key,
-    and its signature over nonce + address: nothing is registered, FireFly only reads it.
+    GET /hello (Stump 1.0.0-beta.32+) with our own code (greeting.py): nothing is registered,
+    FireFly only reads it. `store`: which Stumps sign our code, remembered.
     -> True only for a valid signature by the key whose lxmf.delivery address is `lxmf_hex`."""
-    import RNS
-    status, d, _ = _get(http, base.rstrip("/") + "/hello", timeout_ms)
+    code, path = greeting.question()
+    status, d, _ = _get(http, base.rstrip("/") + path, timeout_ms)
     if status != 200 or not isinstance(d, dict):
         return False
-    nonce, lx = str(d.get("nonce") or ""), str(d.get("lxmf") or "").lower()
-    if not nonce or lx != lxmf_hex or not d.get("pub") or not d.get("sig"):
+    how, lx, _ = greeting.read(d, code)
+    if lx != lxmf_hex or how not in (greeting.OWN, greeting.OLD):
         return False
-    try:
-        them = RNS.Identity(create_keys=False)
-        them.load_public_key(bytes.fromhex(d["pub"]))
-        return bool(them.validate(bytes.fromhex(d["sig"]), (nonce + lx).encode("ascii"))) and \
-            RNS.Destination.hash(them, "lxmf", "delivery").hex() == lxmf_hex
-    except Exception:
-        return False
+    if store is not None:
+        if how == greeting.OWN:
+            store.set_greets_with_code(lx)
+        elif store.greets_with_code(lx):
+            return False                        # it did sign our code before: this isn't it
+    return True
 
 
 def _hash(v):
@@ -291,43 +295,61 @@ QUERY = b"STUMP? v1"
 ASK_WAIT_MS = 1500
 
 
+# What one look at the Wi-Fi takes in, whoever answers.
+MAX_CARDS, MAX_PER_SENDER, MAX_HEARD = 16, 4, 32
+LOOPBACK = False          # the tests' Stumps are on this computer
+_ADDRESS = re.compile(r"(https?)://(\d{1,3}(?:\.\d{1,3}){3})(:\d{1,5})?(?:/.*)?", re.I | re.S)
+
+
+def _place(url):
+    """An address a Stump gives (CLIENT_QUICKSTART: always numbers, http://192.168.0.176/)
+    -> (its base, its host), or None for anything else, this phone itself included."""
+    m = _ADDRESS.fullmatch(url.strip()) if isinstance(url, str) else None
+    if not m:
+        return None
+    parts = [int(x) for x in m[2].split(".")]
+    if any(x > 255 for x in parts) or parts[0] in (0, 255) or 224 <= parts[0] < 240 or (parts[0] == 127 and not LOOPBACK):
+        return None
+    return f"{m[1].lower()}://{m[2]}{m[3] or ''}", m[2]
+
+
 def _base_of(url):
-    from .stump_session import normalize_base
-    return normalize_base(url) if isinstance(url, str) and url.startswith("http") else None
+    p = _place(url)
+    return p[0] if p else None
 
 
 def card_from(data, sender=None):
-    """One answer to STUMP? -> {"name", "lxmf", "release", "http", "here", "base"} or None."""
+    """One answer to STUMP? -> {"name", "lxmf", "release", "http", "here", "base"} or None.
+    A Stump is where its answer came from: an address on another host is a detail to show,
+    never one to go to."""
     try:
         d = json.loads(data) if isinstance(data, str) else data
     except Exception:
         return None
     if not isinstance(d, dict) or d.get("stump") != 1:
         return None
-    urls = [u for u in (d.get("http") or []) if isinstance(u, str) and u.startswith("http")][:8]
-    here = d.get("here") if isinstance(d.get("here"), str) and d.get("here", "").startswith("http") else ""
-    # Where to reach it, best first: the address it names on our network; one of its
-    # addresses on the host it answered from; that host with its port (a computer
-    # whose route address isn't on our network); then the rest of its list.
+    places = [p for p in map(_place, (d.get("http") if isinstance(d.get("http"), list) else [])[:8]) if p]
+    here = _place(d.get("here"))
     cands = []
     def add(b):
         if b and b not in cands:
             cands.append(b)
-    add(_base_of(here))
     if sender:
-        add(next((_base_of(u) for u in urls if "//" + sender + "/" in u or "//" + sender + ":" in u), None))
-        if urls:
-            host = urls[0].split("://", 1)[-1].split("/", 1)[0]
-            port = host.rsplit(":", 1)[1] if ":" in host else ""
+        # Best first: the address it names on our network, when it's the one that answered; another
+        # of its addresses there; that host with its port (a computer whose route address it
+        # doesn't list); the host alone.
+        for p in ([here] if here else []) + places:
+            if p[1] == sender:
+                add(p[0])
+        named = here or (places[0] if places else None)
+        if named:
+            port = named[0].split("://", 1)[1].partition(":")[2]
             add(_base_of("http://" + sender + (":" + port if port else "")))
-    for u in urls:
-        add(_base_of(u))
-    if sender:
-        add(_base_of("http://" + sender))         # it answered but named no address
-    base = cands[0] if cands else None
+        add(_base_of("http://" + sender))
     return {"name": str(d.get("name") or "")[:64] or None, "lxmf": _hash(d.get("lxmf")),
-            "release": str(d.get("release") or "")[:32] or None, "http": urls, "here": here or None,
-            "base": base, "candidates": cands, "from": sender}
+            "release": str(d.get("release") or "")[:32] or None, "http": [p[0] + "/" for p in places],
+            "here": here[0] if here and here[1] == sender else None,
+            "base": cands[0] if cands else None, "candidates": cands, "from": sender}
 
 
 def _reachable(http, card):
@@ -339,8 +361,9 @@ def _reachable(http, card):
     return None
 
 
-def ask(http, targets=("broadcast",), wait_ms=ASK_WAIT_MS):
-    """Who's a Stump here? -> [card], one per Stump (by lxmf, else by address).
+def ask(http, targets=("broadcast",), wait_ms=ASK_WAIT_MS, every=False):
+    """Who's a Stump here? -> [card], one per Stump (by lxmf, else by address); `every`: each
+    address that says it's one (two can claim to be the same: hello_proof tells).
     "broadcast" asks the whole Wi-Fi (255.255.255.255 and the subnet's); an
     address asks just that one. Needs the app's udpAsk (Kotlin: bound to the
     Wi-Fi, with a MulticastLock); nothing comes back without it."""
@@ -352,18 +375,20 @@ def ask(http, targets=("broadcast",), wait_ms=ASK_WAIT_MS):
         answers = json.loads(str(raw) or "[]")
     except Exception:
         return []
-    out, seen = [], set()
+    out, seen, senders = [], set(), {}
     for a in answers:
+        if len(out) >= MAX_CARDS:
+            break
         c = card_from(a.get("data"), a.get("from"))
         if not c or not c["base"]:
             continue
-        if not c["here"] and len(c["candidates"]) > 1:
-            # None answering (a busy moment): its own first address, not a guess of ours.
-            c["base"] = _reachable(http, c) or (_base_of(c["http"][0]) if c["http"] else c["base"])
-        k = c["lxmf"] or c["base"]
-        if k in seen:
+        k = (c["lxmf"], c["base"]) if every else c["lxmf"] or c["base"]
+        if k in seen or senders.get(c["from"], 0) >= MAX_PER_SENDER:
             continue
         seen.add(k)
+        senders[c["from"]] = senders.get(c["from"], 0) + 1
+        if not c["here"] and len(c["candidates"]) > 1:
+            c["base"] = _reachable(http, c) or c["base"]      # (none answering: a busy moment)
         out.append(c)
     return out
 
@@ -374,13 +399,13 @@ def directory(http, base, timeout_ms=PROBE_TIMEOUT_MS):
     if not isinstance(data, dict) or not isinstance(data.get("stumps"), list):
         return []
     return [{"name": str(s.get("name") or "")[:64] or None, "lxmf": _hash(s.get("lxmf")),
-             "http": [u for u in (s.get("http") or []) if isinstance(u, str) and u.startswith("http")][:6]}
-            for s in data["stumps"] if isinstance(s, dict)]
+             "http": [p[0] + "/" for p in map(_place, (s.get("http") if isinstance(s.get("http"), list) else [])[:6]) if p]}
+            for s in data["stumps"][:MAX_HEARD] if isinstance(s, dict)]
 
 
 def _same_net(url, own_ip):
-    host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
-    return bool(own_ip) and host.split(".")[:3] == own_ip.split(".")[:3]
+    p = _place(url)
+    return bool(own_ip and p) and p[1].split(".")[:3] == own_ip.split(".")[:3]
 
 
 def find_all(http, own_ip=None, prefix=24, sweep_too=True, samples=3):
@@ -413,12 +438,14 @@ def find_all(http, own_ip=None, prefix=24, sweep_too=True, samples=3):
         info["release"] = info.get("release") or c["release"]
         info["http"] = c["http"]
         add(info, "answer")
+    heard = 0
     for info in list(found.values()):
         for other in directory(http, info["base"]):
-            if other["lxmf"] and other["lxmf"] in found:
+            if other["lxmf"] and other["lxmf"] in found or heard >= MAX_HEARD:
                 continue
             for u in other["http"]:
                 if own_ip is None or _same_net(u, own_ip):
+                    heard += 1
                     add(identify(http, _base_of(u)), "heard")
                     break
     if sweep_too and own_ip:
@@ -433,19 +460,21 @@ def find_all(http, own_ip=None, prefix=24, sweep_too=True, samples=3):
     return out
 
 
-def locate(http, lxmf, hints=()):
+def locate(http, lxmf, hints=(), proof=None):
     """Where is the Stump with this identity now? -> its card, or None.
-    Asks the Wi-Fi, then checks the addresses its beacon gave (hints)."""
+    Asks the Wi-Fi, then checks the addresses its beacon gave (hints).
+    `proof`: base -> is it really that one (hello_proof)? For a Stump known to sign our code;
+    others are taken at their word, and greeted before anything is said there."""
     lxmf = (lxmf or "").lower()
     if not lxmf:
         return None
-    for c in ask(http):
-        if c["lxmf"] == lxmf:
+    for c in ask(http, every=True):
+        if c["lxmf"] == lxmf and (proof is None or proof(c["base"])):
             return c
-    for u in hints or ():
+    for u in list(hints or ())[:8]:
         b = _base_of(u)
         info = identify(http, b) if b else None
-        if info and info.get("lxmf") == lxmf:
+        if info and info.get("lxmf") == lxmf and (proof is None or proof(info["base"])):
             return {"name": info.get("name"), "lxmf": lxmf, "release": info.get("release"), "http": [u],
                     "here": None, "base": info["base"], "from": None}
     return None

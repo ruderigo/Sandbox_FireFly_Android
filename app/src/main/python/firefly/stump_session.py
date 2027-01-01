@@ -30,6 +30,7 @@ import RNS
 
 from . import stump
 from . import e2e
+from . import greeting
 from .asking import WAITING
 
 MESH, WIFI = "mesh", "wifi"
@@ -511,13 +512,20 @@ class WifiPipe:
     def hello(self, identity, name, prefer, known_lxmf=None):
         """/hello (Stump 1.0.0-beta.32): both sides prove who they are, in one exchange.
         -> (outcome, answer): "done", "name" (done, but the name is someone else's),
-        "refused" (403), "forged" (the Stump's signature doesn't check out), "unsupported"
-        (an older Stump, or one without identities: use /auth + /nick), "unreachable"."""
+        "refused" (403), "forged" (the Stump's signature doesn't check out), "older" (it greets as an
+        older version does, and it didn't before), "other" (another Stump), "unsupported" (an older
+        Stump, or one without identities: use /auth + /nick), "unreachable"."""
+        store = self.session.store
+        code = None                             # our own code in the question: a new one each time
+
         def call(method, body=None):
+            nonlocal code
             for _ in range(4):
-                status, raw = self._call(method, "/hello", body, timeout_ms=8000,
-                                         content_type="application/json") if body is not None \
-                    else self._call(method, "/hello", timeout_ms=8000)
+                if body is None:
+                    code, path = greeting.question()
+                    status, raw = self._call(method, path, timeout_ms=8000)
+                else:
+                    status, raw = self._call(method, "/hello", body, timeout_ms=8000, content_type="application/json")
                 if status == 429 or (status == BUSY and raw.strip() == b"busy"):
                     try:
                         wait = float(json.loads(raw.decode("utf-8")).get("retry_after") or 2)
@@ -536,25 +544,21 @@ class WifiPipe:
         except Exception:
             d = None
         if status != 200 or not isinstance(d, dict) or not d.get("nonce"):
+            if store.greets_with_code(known_lxmf):      # it has /hello: a busy moment, or not that Stump
+                return ("older" if status == 200 else "unreachable"), None
             return "unsupported", d
-        nonce, lx = str(d["nonce"]), str(d.get("lxmf") or "").lower()
-        if d.get("pub") and d.get("sig"):
-            try:
-                them = RNS.Identity(create_keys=False)
-                them.load_public_key(bytes.fromhex(d["pub"]))
-                ok = them.validate(bytes.fromhex(d["sig"]), (nonce + lx).encode("ascii")) and \
-                    RNS.Destination.hash(them, "lxmf", "delivery").hex() == lx
-            except Exception:
-                ok = False
-            if not ok:
-                return "forged", d
-        elif known_lxmf:
+        how, lx, nonce = greeting.read(d, code)
+        if how == greeting.BAD:
+            return "forged", d
+        if how != greeting.OWN and (store.greets_with_code(lx) or store.greets_with_code(known_lxmf)):
+            return "older", d
+        if how == greeting.NONE and known_lxmf:
             return "forged", d                  # a Stump we know always signs
+        if how == greeting.OWN:
+            store.set_greets_with_code(lx)
         if known_lxmf and lx != known_lxmf.lower():
             return "other", d                   # a real Stump, but another one: the router moved them
-        body = json.dumps({"pub": identity.get_public_key().hex(),
-                           "sig": identity.sign(nonce.encode("ascii")).hex(),
-                           "name": name, "prefer": prefer}).encode("utf-8")
+        body = json.dumps({**greeting.answer(identity, how, nonce, lx), "name": name, "prefer": prefer}).encode("utf-8")
         status, raw = call("POST", body)
         try:
             a = json.loads(raw.decode("utf-8")) if raw[:1] == b"{" else {}
@@ -628,6 +632,8 @@ def net_reason(body):
     exception's text), in words: refused, timed out, nothing at that address."""
     t = (bytes(body).decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else str(body or "")).strip()
     low = t.lower()
+    if "answer is too long" in low:             # WifiHttp, Bounded.kt
+        return "the answer is too long: not read"
     if "refused" in low:
         return "connection refused: nothing is listening at that address"
     if "ehostunreach" in low or "no route to host" in low:
@@ -1882,6 +1888,9 @@ class StumpSession:
             self._save(auth="failed", auth_detail="no radio, and no other way to reach this Stump")
             self._verify_set("failed", "no radio, and no other way to reach this Stump")
             return False
+        if self.pipe.kind == WIFI and self.store.greets_with_code((self.store.stump_node(self.key) or {}).get("lxmf")):
+            self.greet(force=True)              # its greeting is /hello, and nothing else any more
+            return True
         with self.lock:
             if self.auth and self.auth.busy and time.time() - self.auth.started < stump.AUTH_WINDOW_S + 30:
                 return False
@@ -2136,6 +2145,10 @@ class StumpSession:
             self._save(auth="failed", auth_detail="this Stump's signature doesn't check out: "
                                                   "it isn't the Stump it claims to be, so FireFly didn't introduce itself")
             self._verify_set("failed", "this Stump's signature doesn't check out: it isn't the Stump it claims to be")
+        elif outcome == "older":
+            why = "this Stump greets like an older version than it did before, so FireFly didn't introduce itself"
+            self._save(auth="failed", auth_detail=why)
+            self._verify_set("failed", why)
         elif outcome == "other":
             self._save(auth="none", auth_detail="")
             self._verify_set("failed", "another Stump answers at this address now: looking for this one")

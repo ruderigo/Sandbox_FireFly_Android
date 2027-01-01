@@ -279,6 +279,7 @@
     <string name="update_offline">No se puede llegar a GitHub. Hace falta Internet (no solo el Wi-Fi de un Tronco).</string>
     <string name="update_limit">Se ha consultado GitHub demasiadas veces desde esta red. Inténtalo más tarde.</string>
     <string name="update_bad_file">La descarga no coincide con la versión publicada. Inténtalo de nuevo.</string>
+    <string name="update_not_ours">No instalado: este archivo no es FireFly, o está firmado con otra clave. No lo abras.</string>
     <string name="update_betas">Versiones beta</string>
     <string name="update_betas_help">Activado: la última versión de prueba. Desactivado: solo versiones estables. FireFly solo consulta GitHub cuando lo pides.</string>
     <string name="update_on_node">FireFly %1$s está en este Tronco</string>
@@ -535,6 +536,7 @@
     <string name="said_name_taken">el nombre %1$s ya es de otra persona en este Tronco: elige otro en los ajustes</string>
     <string name="said_stump_forged_quiet">la firma de este Tronco no es válida: no es el Tronco que dice ser, así que FireFly no se presentó</string>
     <string name="said_stump_forged">la firma de este Tronco no es válida: no es el Tronco que dice ser</string>
+    <string name="said_stump_older">este Tronco saluda como una versión más antigua que antes, así que FireFly no se presentó</string>
     <string name="said_other_stump_looking">otro Tronco responde ahora en esta dirección: buscando este</string>
     <string name="said_other_stump">otro Tronco responde ahora en esta dirección (%1$s)</string>
     <string name="said_stump_silent">el Tronco no respondió</string>
@@ -561,6 +563,7 @@
     <string name="said_net_timeout">sin respuesta (tiempo agotado)</string>
     <string name="said_net_no_name">no se encuentra ese nombre</string>
     <string name="said_net_cleartext">HTTP sin cifrar rechazado por el teléfono</string>
+    <string name="said_net_too_long">la respuesta es demasiado larga: no leída</string>
     <string name="said_sync_idle">en reposo</string>
     <string name="said_sync_finding">buscando el nodo</string>
     <string name="said_sync_connecting">conectando</string>

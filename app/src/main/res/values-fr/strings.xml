@@ -279,6 +279,7 @@
     <string name="update_offline">GitHub est injoignable. Il faut Internet (pas seulement le Wi-Fi d\'une Bûche).</string>
     <string name="update_limit">GitHub a été trop sollicité depuis ce réseau. Réessayez plus tard.</string>
     <string name="update_bad_file">Le téléchargement ne correspond pas à la version publiée. Réessayez.</string>
+    <string name="update_not_ours">Pas installé : ce fichier n\'est pas FireFly, ou il est signé avec une autre clé. Ne l\'ouvrez pas.</string>
     <string name="update_betas">Versions bêta</string>
     <string name="update_betas_help">Activé : la dernière version d\'essai. Désactivé : les versions stables seulement. FireFly n\'interroge GitHub que lorsque vous le demandez.</string>
     <string name="update_on_node">FireFly %1$s est sur cette Bûche</string>
@@ -535,6 +536,7 @@
     <string name="said_name_taken">le nom %1$s est déjà à quelqu\'un sur cette Bûche : choisissez-en un autre dans les réglages</string>
     <string name="said_stump_forged_quiet">la signature de cette Bûche n\'est pas bonne : ce n\'est pas celle qu\'elle prétend être, alors FireFly ne s\'est pas présenté</string>
     <string name="said_stump_forged">la signature de cette Bûche n\'est pas bonne : ce n\'est pas celle qu\'elle prétend être</string>
+    <string name="said_stump_older">cette Bûche salue comme une version plus ancienne qu\'avant, alors FireFly ne s\'est pas présenté</string>
     <string name="said_other_stump_looking">une autre Bûche répond maintenant à cette adresse : on cherche celle-ci</string>
     <string name="said_other_stump">une autre Bûche répond maintenant à cette adresse (%1$s)</string>
     <string name="said_stump_silent">la Bûche n\'a pas répondu</string>
@@ -561,6 +563,7 @@
     <string name="said_net_timeout">pas de réponse (délai dépassé)</string>
     <string name="said_net_no_name">ce nom est introuvable</string>
     <string name="said_net_cleartext">HTTP non chiffré refusé par le téléphone</string>
+    <string name="said_net_too_long">la réponse est trop longue : pas lue</string>
     <string name="said_sync_idle">au repos</string>
     <string name="said_sync_finding">recherche du nœud</string>
     <string name="said_sync_connecting">connexion…</string>

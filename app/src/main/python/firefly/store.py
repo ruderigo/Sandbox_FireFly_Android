@@ -129,6 +129,10 @@ CREATE TABLE IF NOT EXISTS stump_parts ( -- what a Stump last told us over LoRa:
     data      TEXT NOT NULL,
     PRIMARY KEY (node, part)
 );
+CREATE TABLE IF NOT EXISTS stump_greets ( -- Stumps that greet with our own code in it (beta.173): never the older way again
+    stump     TEXT PRIMARY KEY,           -- its LXMF address
+    since     REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS voice_pieces ( -- a voice note coming in numbered pieces over LoRa (Stump beta.158)
     peer      TEXT NOT NULL,              -- who signed it: their address ("?" after it: not checked)
     note      INTEGER NOT NULL,           -- the note's number, the same in all its pieces
@@ -402,6 +406,14 @@ class Store:
     def stump_key(self, node, nick):
         rows = self._read("SELECT * FROM stump_keys WHERE node=? AND nick=?", (node, (nick or "").lower()))
         return rows[0] if rows else None
+
+    def greets_with_code(self, lxmf):
+        """Has this Stump (its LXMF address) ever answered /hello with our own code in it?"""
+        return bool(lxmf) and bool(self._read("SELECT 1 FROM stump_greets WHERE stump=?", (lxmf.lower(),)))
+
+    def set_greets_with_code(self, lxmf):
+        if not self.greets_with_code(lxmf):
+            self._write("INSERT OR IGNORE INTO stump_greets(stump, since) VALUES (?,?)", (lxmf.lower(), time.time()))
 
     def remember_stump_key(self, node, nick, pub, addr):
         """First key seen for a person is kept; a later, different key is reported, not silently

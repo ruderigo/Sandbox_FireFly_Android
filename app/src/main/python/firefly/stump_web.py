@@ -13,6 +13,7 @@ node": that's "this node doesn't do that", never an error. Small JSON goes
 through the engine; file bodies never do.
 """
 import json
+import re
 import time
 import urllib.parse
 
@@ -242,6 +243,16 @@ def newer(candidate, mine):
     return a + [0] * (n - len(a)) > b + [0] * (n - len(b))
 
 
+def _on_stump(base, url):
+    """The address of something a Stump names, on that Stump -> None when it names another place."""
+    url = url.strip()
+    if url.startswith(base + "/"):
+        return url
+    if url.startswith(("//", "\\")) or re.match(r"[a-z][a-z0-9+.-]*:", url, re.I):
+        return None
+    return base + "/" + url.lstrip("/")
+
+
 def tools(http, base, my_version):
     """GET /tools.json: the FireFly apps the node carries. -> {"state", "update": {...} | None}
     `update` is the node's Android app when it's newer than ours."""
@@ -251,11 +262,11 @@ def tools(http, base, my_version):
     update = None
     for a in data.get("apps") or []:
         if isinstance(a, dict) and a.get("app") == "android" and a.get("version") and a.get("url"):
-            if newer(str(a["version"]), my_version):
-                url = str(a["url"])
+            url = _on_stump(base, str(a["url"]))
+            if url and newer(str(a["version"]), my_version):
                 update = {"version": str(a["version"]), "file": str(a.get("file") or ""),
                           "size": a.get("size") if isinstance(a.get("size"), int) else None,
-                          "url": url if "://" in url else base + "/" + url.lstrip("/")}
+                          "url": url}
     return {"state": "ok", "update": update}
 
 

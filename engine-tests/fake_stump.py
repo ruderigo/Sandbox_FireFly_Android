@@ -13,6 +13,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 import re
 
+try:                                    # these Stumps are on this computer, not on a Wi-Fi
+    from firefly import discovery
+    discovery.LOOPBACK = True
+except ImportError:                     # run by itself (a node in its own process)
+    pass
+
 NICK_OK = re.compile(r"[A-Za-z0-9\-_\[\]{}\\^`|]")
 
 
@@ -70,6 +76,7 @@ class FakeRRC:
         self.prefer = {}                # key -> "wifi" | "lora"
         self.hello_429 = 0              # answer this many /hello "429 wait"
         self.hello_forge = False        # sign with the wrong key (an impostor)
+        self.hello_own_code = False     # "sig2", over the app's own code too (Stump 1.0.0-beta.173)
         # E2E over Wi-Fi (/rrc/key): a person's sealing key, with a proof to publish it and a
         # signed answer when it's asked for (Stump option b).
         self.pubkeys = {}               # nick (lower) -> public key hex, as published
@@ -93,20 +100,27 @@ class FakeRRC:
         self.node_ident = RNS.Identity()
         self.node_lxmf = RNS.Destination.hash(self.node_ident, "lxmf", "delivery").hex()
 
-    def hello_get(self, key):
+    def hello_get(self, key, c=None):
         n = secrets.token_hex(16)
         self.hello_nonces[key] = n
         signer = self.node_ident
         if self.hello_forge:
             import RNS
             signer = RNS.Identity()
-        return {"stump": getattr(self, "node_name", "LaBuche Test"), "lxmf": self.node_lxmf, "nonce": n,
-                "pub": self.node_ident.get_public_key().hex(),
-                "sig": signer.sign((n + self.node_lxmf).encode()).hex(), "hello": self.hello(key) or "done"}
+        out = {"stump": getattr(self, "node_name", "LaBuche Test"), "lxmf": self.node_lxmf, "nonce": n,
+               "pub": self.node_ident.get_public_key().hex(), "hello": self.hello(key) or "done"}
+        if self.hello_own_code and c and re.fullmatch("[0-9a-f]{32,64}", c):
+            out["sig2"] = signer.sign(f"stump-hello:{n}:{self.node_lxmf}:{c}".encode()).hex()
+        else:
+            out["sig"] = signer.sign((n + self.node_lxmf).encode()).hex()
+        return out
 
     def hello_post(self, key, d):
         n = self.hello_nonces.pop(key, None)
-        who = self.verify(d.get("pub", ""), d.get("sig", ""), n) if n else None
+        if d.get("sig2") and self.hello_own_code:
+            who = self.verify(d.get("pub", ""), d["sig2"], f"app-hello:{n}:{self.node_lxmf}") if n else None
+        else:
+            who = self.verify(d.get("pub", ""), d.get("sig", ""), n) if n else None
         if not who:
             return 403, {"hello": "required", "error": "auth", "message": "AUTH-FAIL bad signature"}
         self.verified.add(key)
@@ -694,7 +708,7 @@ def serve_http(port, rrc, web=None, host="127.0.0.1", node=None, delay=0.0, dire
                 if rrc.hello_429 > 0:
                     rrc.hello_429 -= 1
                     return self._json({"hello": "wait", "retry_after": 1}, 429)
-                return self._json(rrc.hello_get(key))
+                return self._json(rrc.hello_get(key, parse_qs(u.query).get("c", [None])[0]))
             if u.path == "/rrc/key":
                 key = self._key()
                 q = parse_qs(u.query)

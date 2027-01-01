@@ -106,5 +106,22 @@ v4 = lambda: json.loads(api.stump_view(k4))
 check("another real Stump where we knew ours: no greeting, and it says another Stump answers there",
       wait(lambda: "another Stump answers" in (v4().get("offline_reason") or "")) and not any(m == "POST" for _, m, _ in rrc4.hello_log)
       and v4()["auth"] != "failed", (v4().get("offline_reason"), v4()["auth"], rrc4.hello_log))
+
+# With the app's own code (Stump 1.0.0-beta.173).
+rrc5 = FakeRRC(rns_verify); rrc5.hello_gate = True; rrc5.enable_hello(); rrc5.hello_own_code = True
+serve_http(47704, rrc5, node={"name": "New", "lxmf": rrc5.node_lxmf})
+k5 = api.stump_connect_wifi("http://127.0.0.1:47704")
+v5 = lambda: json.loads(api.stump_view(k5))
+check("a beta.173 Stump: greeted with FireFly's own code in the question",
+      wait(lambda: rrc5.hello(K) == "done") and wait(lambda: v5()["auth"] == "ok"), (v5()["auth"], rrc5.hello_log))
+post = [d for _, m, d in rrc5.hello_log if m == "POST"][-1]
+check("...and answered with sig2, in place of sig", bool(post.get("sig2")) and "sig" not in post, post)
+check("...which is remembered", wait(lambda: c.store.greets_with_code(rrc5.node_lxmf)))
+check("...only for that Stump", not c.store.greets_with_code(rrc.node_lxmf))
+from firefly import discovery
+check("proven by its signature (an address scanned on this Wi-Fi), both ways of greeting",
+      discovery.hello_proof(c.http, "http://127.0.0.1:47704", rrc5.node_lxmf, store=c.store)
+      and discovery.hello_proof(c.http, "http://127.0.0.1:47700", rrc.node_lxmf, store=c.store))
+check("...and not for another address", not discovery.hello_proof(c.http, "http://127.0.0.1:47704", rrc.node_lxmf, store=c.store))
 print("ALL PASS" if not fails else f"{fails} FAILED")
 os._exit(1 if fails else 0)

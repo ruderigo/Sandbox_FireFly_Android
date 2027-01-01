@@ -15,11 +15,18 @@ over the mesh *and* over the node's Wi-Fi, with one identity.
 The radio is an RNode on **Bluetooth LE or USB**, found and attached at
 runtime. Both run through Reticulum's own RNode driver.
 
-Status: **0.8.15-beta.164** (sandbox, for Stump 1.0.0.b.164; the stable release is 0.6.4). Built and field-tested: BLE and USB
+Status: **0.8.16-beta.171** (sandbox, for Stump 1.0.0.b.171; the stable release is 0.6.4). Built and field-tested: BLE and USB
 RNodes, LoRa messaging with the R36MAX handheld, Stump `/auth` over LoRa,
 Opus voice notes everywhere, and delivery with the screen locked. Betas are
 made in [Sandbox_FireFly_Android](https://github.com/ruderigo/Sandbox_FireFly_Android),
 alongside the Stump beta ([SandBox_Stump_On](https://github.com/ruderigo/SandBox_Stump_On)).
+
+### 0.8.16-beta.171: security
+
+- **Security fixes.** FireFly is stricter with what it takes from the Wi-Fi around it.
+  The details come once Stumps and apps are updated.
+- **Nothing to do, nothing to set.** Stumps of today work as before, and FireFly is ready
+  for the next one.
 
 ### 0.8.15-beta.164: a first message says which Stump it comes from; French and Spanish everywhere
 

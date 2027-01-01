@@ -105,10 +105,16 @@ class WifiHttp(context: Context) {
         }.getOrDefault(false)
     }
 
-    fun request(method: String, url: String, headersJson: String?, body: ByteArray?, timeoutMs: Int): HttpResult {
+    fun request(method: String, url: String, headersJson: String?, body: ByteArray?, timeoutMs: Int): HttpResult =
+        requestUpTo(method, url, headersJson, body, timeoutMs, ANSWER_MAX)
+
+    /** [request], for an answer of [maxBytes] at most (looking for Stumps asks many places at a time). */
+    fun requestUpTo(method: String, url: String, headersJson: String?, body: ByteArray?, timeoutMs: Int, maxBytes: Int): HttpResult {
+        var open: HttpURLConnection? = null
         return try {
             val u = URL(url)
             val conn = (wifi?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
+            open = conn
             conn.requestMethod = method
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
@@ -123,21 +129,25 @@ class WifiHttp(context: Context) {
                 conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
-            val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            conn.disconnect()
-            HttpResult(code, bytes)
+            val longest = timeoutMs * 6L
+            val bytes = if (code >= 400) conn.errorStream?.use { it.readUpTo(ERROR_MAX, longest, cut = true) }
+                else if (conn.contentLengthLong > maxBytes) throw TooLong()
+                else conn.inputStream?.use { it.readUpTo(maxBytes, longest) }
+            HttpResult(code, bytes ?: ByteArray(0))
         } catch (e: Exception) {
             HttpResult(-1, (e.message ?: e.javaClass.simpleName).toByteArray())
+        } finally {
+            runCatching { open?.disconnect() }
         }
     }
+
     /**
      * "Who's a Stump here?" (Stump 1.0.0-beta.21): send [payload] over UDP to [port] of
      * each target and collect every answer for [waitMs]. "broadcast" means the whole
      * Wi-Fi: 255.255.255.255 and the subnet's broadcast address. The socket is bound to
      * the Wi-Fi network (a joined hotspot without internet included), and a
      * MulticastLock is held meanwhile: many phones drop broadcast traffic without one.
-     * Returns JSON [{"from": ip, "data": text}].
+     * Returns JSON [{"from": ip, "data": text}]: 64 answers at most, 4 from one address.
      */
     fun udpAsk(targetsJson: String, port: Int, payload: ByteArray, waitMs: Int): String {
         val out = org.json.JSONArray()
@@ -161,13 +171,18 @@ class WifiHttp(context: Context) {
                 }
                 val buf = ByteArray(4096)
                 val end = System.currentTimeMillis() + waitMs
-                while (true) {
+                val from = HashMap<String, Int>()
+                while (out.length() < 64) {
                     val left = end - System.currentTimeMillis()
                     if (left <= 0) break
                     s.soTimeout = left.toInt().coerceAtLeast(1)
                     val p = java.net.DatagramPacket(buf, buf.size)
                     try { s.receive(p) } catch (_: java.net.SocketTimeoutException) { break }
-                    out.put(JSONObject().put("from", p.address.hostAddress).put("data", String(p.data, 0, p.length, Charsets.UTF_8)))
+                    val ip = p.address.hostAddress ?: continue
+                    val n = (from[ip] ?: 0) + 1
+                    from[ip] = n
+                    if (n > 4) continue
+                    out.put(JSONObject().put("from", ip).put("data", String(p.data, 0, p.length, Charsets.UTF_8)))
                 }
             }
         } catch (_: Exception) {
@@ -275,7 +290,7 @@ class WifiHttp(context: Context) {
                 val c = bytes.read()
                 if (c < 0) return if (b.size() == 0) null else b.toString("UTF-8")
                 if (c == '\n'.code) return b.toString("UTF-8").trimEnd('\r')
-                b.write(c)
+                if (b.size() < 8 * 1024) b.write(c)
             }
         }
         val status = line()?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: return null
@@ -316,7 +331,7 @@ class WifiHttp(context: Context) {
             conn.outputStream.use { pump(input, it, length, onProgress) }
             val code = conn.responseCode
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            return HttpResult(code, stream?.use { it.readBytes() } ?: ByteArray(0))
+            return HttpResult(code, stream?.use { it.readUpTo(ERROR_MAX, 120_000, cut = true) } ?: ByteArray(0))
         } finally {
             conn.disconnect()
         }
@@ -335,7 +350,8 @@ class WifiHttp(context: Context) {
             conn.instanceFollowRedirects = false
             val code = conn.responseCode
             if (code != 200) {
-                val body = (if (code >= 400) conn.errorStream else conn.inputStream)?.use { it.readBytes() } ?: ByteArray(0)
+                val body = (if (code >= 400) conn.errorStream else conn.inputStream)
+                    ?.use { it.readUpTo(ERROR_MAX, 30_000, cut = true) } ?: ByteArray(0)
                 return HttpResult(code, body)
             }
             val total = conn.contentLengthLong

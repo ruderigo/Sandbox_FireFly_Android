@@ -32,6 +32,7 @@ import io.github.ruderigo.firefly.R
 import io.github.ruderigo.firefly.engine.Engine
 import io.github.ruderigo.firefly.engine.objects
 import io.github.ruderigo.firefly.net.FileTransfers
+import io.github.ruderigo.firefly.net.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -419,8 +420,8 @@ fun myVersion(ctx: android.content.Context): String =
 
 /**
  * "A newer FireFly is on this Stump" (from /tools.json): download it where the
- * user chooses, then hand it to Android's installer. It installs over this one
- * only if it's signed with the same key; Android says so if it isn't.
+ * user chooses, then hand it to Android's installer. Only a FireFly signed with
+ * this app's key gets there (Updater.checkedCopy); otherwise the banner says so.
  */
 @Composable
 fun UpdateBanner(key: String, tools: JSONObject?) {
@@ -432,6 +433,9 @@ fun UpdateBanner(key: String, tools: JSONObject?) {
     val busy = transfer?.state == FileTransfers.State.RUNNING
     var dismissed by remember(key) { mutableStateOf(false) }
     if (dismissed && mine == null) return
+    val scope = rememberCoroutineScope()
+    var checking by remember(key) { mutableStateOf(false) }
+    var refused by remember(key, mine?.target) { mutableStateOf<Int?>(null) }      // why it isn't installed
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
         if (uri != null) FileTransfers.download(ctx, key, update.optString("url"), file,
@@ -446,17 +450,34 @@ fun UpdateBanner(key: String, tools: JSONObject?) {
                 mine != null && mine.state == FileTransfers.State.RUNNING -> Text(
                     if (mine.total > 0) "${100 * mine.done / mine.total} %" else Formatter.formatShortFileSize(ctx, mine.done),
                     style = MaterialTheme.typography.labelMedium)
-                mine != null && mine.state == FileTransfers.State.DONE && target != null ->
-                    Button(stringResource(R.string.update_install)) { install(ctx, target) }
+                mine != null && mine.state == FileTransfers.State.DONE && target != null && refused == null ->
+                    Button(stringResource(R.string.update_install), enabled = !checking) {
+                        checking = true
+                        scope.launch {
+                            val app = ctx.applicationContext
+                            val copy = withContext(Dispatchers.IO) { runCatching { Updater.checkedCopy(app, target) } }
+                            checking = false
+                            val apk = copy.getOrNull()
+                            when {
+                                apk != null -> Updater.install(ctx, apk)
+                                copy.isSuccess -> refused = R.string.update_not_ours
+                                else -> refused = R.string.update_bad_file          // gone, or unreadable
+                            }
+                        }
+                    }
                 else -> {
-                    Button(stringResource(R.string.update_get), enabled = !busy) { save.launch(file) }
-                    Spacer(Modifier.width(4.dp))
+                    if (refused != R.string.update_not_ours) {
+                        Button(stringResource(R.string.update_get), enabled = !busy) { save.launch(file) }
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text("✕", modifier = Modifier.clip(Small).clickable { dismissed = true; if (mine != null) FileTransfers.clear() }.padding(8.dp),
                         style = MaterialTheme.typography.labelLarge.copy(color = Amber.Muted))
                 }
             }
         }
+        val why = refused
         Text(when {
+                why != null -> stringResource(why)
                 mine != null && mine.state == FileTransfers.State.FAILED -> stringResource(R.string.files_failed, file, failReason(mine))
                 mine != null && mine.state == FileTransfers.State.DONE -> stringResource(R.string.update_ready)
                 else -> listOfNotNull(
@@ -464,24 +485,10 @@ fun UpdateBanner(key: String, tools: JSONObject?) {
                     stringResource(R.string.update_same_key)).joinToString(" · ")
             },
             style = MaterialTheme.typography.labelSmall.copy(
-                color = if (mine?.state == FileTransfers.State.FAILED) Amber.Error else Amber.Dim),
+                color = if (why != null || mine?.state == FileTransfers.State.FAILED) Amber.Error else Amber.Dim),
             modifier = Modifier.padding(top = 2.dp))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Amber.Border))
-}
-
-/** Android's installer, after the user has allowed FireFly to install apps (asked once). */
-private fun install(ctx: android.content.Context, apk: android.net.Uri) {
-    val pm = ctx.packageManager
-    if (android.os.Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
-        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        return
-    }
-    val view = android.content.Intent(android.content.Intent.ACTION_VIEW)
-        .setDataAndType(apk, "application/vnd.android.package-archive")
-        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { ctx.startActivity(view) }
 }
 
 /** The node's plugin commands (/plugins.json) as chips: a tap puts "!roll " in the box. */

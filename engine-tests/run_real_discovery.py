@@ -66,6 +66,7 @@ LXMF = node_json.get("lxmf")
 time.sleep(2)
 
 from firefly import discovery, api
+discovery.LOOPBACK = True                         # the Stump is on this computer
 from firefly import stump as stump_mod
 from firefly.stump_session import UrllibHttp
 http = UrllibHttp()
